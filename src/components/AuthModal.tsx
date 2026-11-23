@@ -26,6 +26,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [displayName, setDisplayName] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [providerConsoleHint, setProviderConsoleHint] = useState(false);
+  const [unauthorizedDomainHost, setUnauthorizedDomainHost] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -33,6 +34,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setMode(initialMode);
       setErrorMsg('');
       setProviderConsoleHint(false);
+      setUnauthorizedDomainHost(null);
       setPassword('');
       setConfirmPassword('');
     }
@@ -47,6 +49,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (submitting) return;
     setErrorMsg('');
     setProviderConsoleHint(false);
+    setUnauthorizedDomainHost(null);
 
     const trimmedEmail = email.trim();
     if (!validateEmail(trimmedEmail)) {
@@ -79,6 +82,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const parsed = getKoreanAuthErrorMessage(err);
       setErrorMsg(parsed.message);
       setProviderConsoleHint(Boolean(parsed.isProviderDisabled));
+      setUnauthorizedDomainHost(
+        parsed.isUnauthorizedDomain ? parsed.unauthorizedHostname || '' : null
+      );
     } finally {
       setSubmitting(false);
     }
@@ -88,6 +94,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (submitting) return;
     setErrorMsg('');
     setProviderConsoleHint(false);
+    setUnauthorizedDomainHost(null);
     setSubmitting(true);
     try {
       await signInWithGoogle();
@@ -97,6 +104,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const parsed = getKoreanAuthErrorMessage(err);
       setErrorMsg(parsed.message);
       setProviderConsoleHint(Boolean(parsed.isProviderDisabled));
+      setUnauthorizedDomainHost(
+        parsed.isUnauthorizedDomain ? parsed.unauthorizedHostname || '' : null
+      );
     } finally {
       setSubmitting(false);
     }
@@ -143,6 +153,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               setMode('login');
               setErrorMsg('');
               setProviderConsoleHint(false);
+              setUnauthorizedDomainHost(null);
             }}
             className={`py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               mode === 'login'
@@ -158,6 +169,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               setMode('signup');
               setErrorMsg('');
               setProviderConsoleHint(false);
+              setUnauthorizedDomainHost(null);
             }}
             className={`py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               mode === 'signup'
@@ -301,6 +313,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {providerConsoleHint && (
                 <p className="opacity-90">
                   안내: Firebase Console → Authentication → Sign-in method 탭에서 ‘이메일/비밀번호’ 또는 ‘Google’ 제공업체를 사용 설정으로 저장해야 합니다.
+                </p>
+              )}
+              {unauthorizedDomainHost !== null && (
+                <p className="opacity-90">
+                  안내: Firebase Console → Authentication → Settings → 승인된 도메인(Authorized domains)에{' '}
+                  {unauthorizedDomainHost ? (
+                    <code className="px-1 py-0.5 rounded bg-red-500/15 font-mono text-[11px]">
+                      {unauthorizedDomainHost}
+                    </code>
+                  ) : (
+                    '현재 접속 도메인'
+                  )}
+                  을(를) 추가해 주세요.
                 </p>
               )}
             </div>

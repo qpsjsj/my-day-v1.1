@@ -104,6 +104,8 @@ export function isNetworkOrOfflineError(err: unknown): boolean {
 export function getKoreanAuthErrorMessage(err: unknown): {
   message: string;
   isProviderDisabled?: boolean;
+  isUnauthorizedDomain?: boolean;
+  unauthorizedHostname?: string;
 } {
   const code = (err as { code?: string })?.code ?? '';
   const rawMsg = err instanceof Error ? err.message : String(err ?? '');
@@ -170,10 +172,13 @@ export function getKoreanAuthErrorMessage(err: unknown): {
     };
   }
   if (code === 'auth/unauthorized-domain') {
+    const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
     return {
-      isProviderDisabled: true,
-      message:
-        '현재 접속 도메인이 Firebase Console의 승인된 도메인(Authorized domains)에 등록되어 있지 않습니다.',
+      isUnauthorizedDomain: true,
+      unauthorizedHostname: hostname,
+      message: hostname
+        ? `현재 접속 도메인(${hostname})이 Firebase Console의 승인된 도메인(Authorized domains)에 등록되어 있지 않습니다.`
+        : '현재 접속 도메인이 Firebase Console의 승인된 도메인(Authorized domains)에 등록되어 있지 않습니다.',
     };
   }
   if (code === 'auth/user-disabled') {
