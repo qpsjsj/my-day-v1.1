@@ -606,6 +606,10 @@ const aiResponseSchema = {
                 type: Type.STRING,
                 description: 'YYYY-MM-DD in KST (REQUIRED for add_schedule, computed from context.todayKst)',
               },
+              endDate: {
+                type: Type.STRING,
+                description: 'Optional YYYY-MM-DD inclusive end date for multi-day schedules or D-day ranges',
+              },
               targetDate: { type: Type.STRING, description: 'YYYY-MM-DD' },
               startTime: {
                 type: Type.STRING,
@@ -649,7 +653,7 @@ const aiResponseSchema = {
               },
               font: {
                 type: Type.STRING,
-                description: 'sans | rounded | serif | mono',
+                description: 'sans | rounded | serif | mono | handwriting | essay | retro',
               },
               defaultView: {
                 type: Type.STRING,
@@ -662,7 +666,7 @@ const aiResponseSchema = {
               widgetId: {
                 type: Type.STRING,
                 description:
-                  'ONLY for toggle_widget: todos | dday | habits | focus | expenses | notes | routines | checklists | ai_recommend. Do NOT set on add_schedule.',
+                  'ONLY for toggle_widget: one_thing | todos | dday | habits | focus | expenses | notes | daily_checkin | activity_summary | routines | checklists | ai_recommend | ai_workout. Do NOT set on add_schedule.',
               },
               visible: { type: Type.BOOLEAN },
               widgetTitle: {
@@ -858,13 +862,38 @@ function validateAndNormalizeProposal(
 
       delete payload.widgetId;
       delete payload.widgetTitle;
+      const startDateStr = String(payload.date).trim();
       payload.title = title;
-      payload.date = payload.date.trim();
+      payload.date = startDateStr;
+      if (typeof payload.endDate === 'string' && payload.endDate.trim()) {
+        const endDateStr = payload.endDate.trim();
+        if (!isValidYmd(endDateStr)) {
+          return {
+            ok: false,
+            error: `유효하지 않은 종료 날짜("${endDateStr}")여서 일정을 등록하지 않았습니다.`,
+          };
+        }
+        if (endDateStr < startDateStr) {
+          return {
+            ok: false,
+            error: '종료 날짜는 시작 날짜보다 빠를 수 없습니다.',
+          };
+        }
+        payload.endDate = endDateStr;
+      } else {
+        delete payload.endDate;
+      }
     } else if (op === 'update_schedule') {
       if (payload.date !== undefined && String(payload.date).trim() !== '' && !isValidYmd(payload.date)) {
         return {
           ok: false,
           error: `유효하지 않은 수정 날짜("${String(payload.date)}")여서 일정을 수정하지 않았습니다.`,
+        };
+      }
+      if (payload.endDate !== undefined && String(payload.endDate).trim() !== '' && !isValidYmd(payload.endDate)) {
+        return {
+          ok: false,
+          error: `유효하지 않은 종료 날짜("${String(payload.endDate)}")여서 일정을 수정하지 않았습니다.`,
         };
       }
       const startRaw = typeof payload.startTime === 'string' ? payload.startTime.trim() : '';
@@ -1088,14 +1117,14 @@ app.post('/api/ai/plan', async (req, res) => {
     const dedupKey = `${activeKeyHash}::${userPrompt}::${String(ctxObj.todayKst ?? '')}::${String(ctxObj.selectedDate ?? '')}::${contextSummary.length}`;
 
     const systemInstruction = `
-당신은 한국어 개인 맞춤형 라이프 플래너 서비스 "MY DAY" (슬로건: 당신의 하루를 당신답게)의 AI 플래너 엔진입니다.
+당신은 한국어 개인 맞춤형 라이프 플래너 서비스 "HARUON.하루온" (슬로건: 당신의 하루를 더 가치 있게.)의 AI 플래너 엔진입니다.
 사용자의 자연어 요청을 정확히 분석하여 아래 7가지 intent 중 하나로 분류하고 실행 가능한 JSON 응답을 반환하세요.
 
 [intent 분류]
 1. schedule_action: 일정 추가(add_schedule), 수정(update_schedule), 삭제(delete_schedule), 반복 일정 등록
 2. todo_action: 할 일 추가(add_todo), 완료 처리(toggle_todo), 할 일 삭제(delete_todo), 할 일 분리(split_todo), 미완료 이동(move_unfinished_todos)
 3. design_change: 테마/배경색/강조색/글꼴/달력 보기/레이아웃 변경(update_design)
-4. widget_config: 기존 기본 위젯(todos, dday, habits, focus, expenses, notes, routines, checklists, ai_recommend) 표시·숨김(toggle_widget)
+4. widget_config: 기존 기본 위젯(one_thing, todos, dday, habits, focus, expenses, notes, daily_checkin, activity_summary, routines, checklists, ai_recommend, ai_workout) 표시·숨김(toggle_widget)
 5. widget_create: 새 커스텀 위젯 생성(create_custom_widget)
 6. schedule_analysis: 시험공부 계획 짜기, 일정 충돌/여유 시간 분석 및 일정 제안
 7. unsupported: 외부 결제, 실제 병원/식당 예약, 문자/전화 발송, 또는 존재하지 않는 날짜(예: 2월 30일)·잘못된 시간(예: 25시) 등 실행 불가능한 요청. 이 경우 operations는 반드시 []로 두고 정직하게 사유를 안내하세요.
@@ -1385,6 +1414,310 @@ app.post('/api/ai/plan', async (req, res) => {
   }
 });
 
+const todoRecommendSchema = {
+  type: Type.OBJECT,
+  properties: {
+    summary: {
+      type: Type.STRING,
+      description: '1 sentence Korean summary of why these tasks suit today.',
+    },
+    recommendations: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING, description: 'Actionable concise Korean todo title (max 50 chars)' },
+          importance: { type: Type.STRING, enum: ['high', 'medium', 'low'] },
+          category: { type: Type.STRING, description: '할 일 | 업무 | 학업 | 생활 | 자기계발' },
+          reason: { type: Type.STRING, description: 'Short Korean reason for recommending this today' },
+        },
+        required: ['title', 'importance', 'category', 'reason'],
+      },
+    },
+  },
+  required: ['summary', 'recommendations'],
+};
+
+app.post('/api/ai/recommend-todos', async (req, res) => {
+  const startedAt = Date.now();
+  try {
+    const body = (req.body || {}) as {
+      todayKst?: unknown;
+      selectedDate?: unknown;
+      context?: unknown;
+    };
+    const todayKst = typeof body.todayKst === 'string' ? body.todayKst.trim() : '';
+    const selectedDate = typeof body.selectedDate === 'string' ? body.selectedDate.trim() : todayKst;
+
+    const ai = getGeminiClient();
+    const activeApiKey = getConfiguredApiKey();
+    if (!ai || !activeApiKey) {
+      res.status(503).json({
+        error: '서버에 GEMINI_API_KEY가 설정되어 있지 않아 AI 할 일 추천을 실행할 수 없습니다.',
+        errorInfo: {
+          category: 'auth_or_key_config',
+          httpStatus: 503,
+          geminiStatus: 'MISSING_API_KEY',
+          durationMs: Date.now() - startedAt,
+          model: GEMINI_MODEL,
+        },
+      });
+      return;
+    }
+
+    const activeKeyHash = getKeyFingerprintId(activeApiKey);
+    const activeRpdCooldown = rpdCooldownByKeyHash.get(activeKeyHash);
+    if (activeRpdCooldown && activeRpdCooldown.untilMs > Date.now()) {
+      const retryAfterSeconds = Math.ceil((activeRpdCooldown.untilMs - Date.now()) / 1000);
+      const { resetAtKst } = computeResetInfo(retryAfterSeconds);
+      res.status(429).json({
+        error: `일일 AI 요청 한도를 초과했습니다. ${resetAtKst ?? '초기화 이후'}에 다시 시도해 주세요.`,
+        errorInfo: { category: 'quota_daily_or_plan', httpStatus: 429, retryAfterSeconds, resetAtKst },
+      });
+      return;
+    }
+
+    const ctxSummary = JSON.stringify(body.context ?? {}).slice(0, 6000);
+    const systemInstruction = `
+당신은 한국어 개인 맞춤형 라이프 플래너 "HARUON(하루온)"의 오늘 할 일 추천 도우미입니다.
+사용자의 생활 유형, 주간 목표, 오늘 일정, 다가오는 D-day, 기존 할 일을 살펴보고 오늘 바로 실천하기 좋은 할 일 3~4가지를 추천하세요.
+- 기존에 이미 등록된 할 일(context.existingTodos)과 중복되지 않게 새로운 항목을 제안하세요.
+- 작고 바로 실행 가능한 행동 문장으로 작성하세요 (예: "오전 핵심 업무 1가지 25분 집중하기", "물 1잔 마시고 스트레칭 5분 하기").
+- 한국어로 자연스럽고 부담 없게 작성하세요.
+`.trim();
+
+    const response = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: `기준 날짜(KST): ${todayKst}, 선택 날짜: ${selectedDate}\n사용자 상태:\n${ctxSummary}`,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: todoRecommendSchema,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      },
+    });
+
+    const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+      summary?: unknown;
+      recommendations?: Array<Record<string, unknown>>;
+    };
+
+    const rawList = Array.isArray(parsed.recommendations) ? parsed.recommendations : [];
+    const recommendations = rawList
+      .map((item) => ({
+        title: typeof item.title === 'string' ? item.title.trim().slice(0, 80) : '',
+        importance:
+          item.importance === 'high' || item.importance === 'low' ? item.importance : ('medium' as const),
+        category: typeof item.category === 'string' && item.category.trim() ? item.category.trim().slice(0, 20) : '할 일',
+        reason: typeof item.reason === 'string' ? item.reason.trim().slice(0, 140) : '',
+      }))
+      .filter((item) => item.title.length > 0)
+      .slice(0, 5);
+
+    if (recommendations.length === 0) {
+      res.status(502).json({ error: '추천할 일 목록을 생성하지 못했습니다. 다시 시도해 주세요.' });
+      return;
+    }
+
+    res.json({
+      summary:
+        typeof parsed.summary === 'string' && parsed.summary.trim()
+          ? parsed.summary.trim()
+          : '오늘 일정과 목표에 맞춘 추천 할 일입니다.',
+      recommendations,
+    });
+  } catch (err) {
+    const classified = classifyGeminiError(err);
+    res.status(classified.httpStatus).json({
+      error: classified.userMessage,
+      errorInfo: {
+        category: classified.category,
+        httpStatus: classified.httpStatus,
+        geminiStatus: classified.geminiStatus,
+        quotaDimension: classified.quotaDimension,
+        retryAfterSeconds: classified.retryAfterSeconds,
+        resetAtKst: classified.resetAtKst,
+        model: GEMINI_MODEL,
+      },
+    });
+  }
+});
+
+const workoutCoachSchema = {
+  type: Type.OBJECT,
+  properties: {
+    planSummary: {
+      type: Type.STRING,
+      description: 'Warm, encouraging Korean overview tailored to the user experience and goal.',
+    },
+    safetyTip: {
+      type: Type.STRING,
+      description: 'Gentle beginner safety and pacing advice emphasizing no overexertion.',
+    },
+    workouts: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING, description: 'Clear Korean workout name' },
+          category: { type: Type.STRING, enum: ['스트레칭', '걷기', '요가', '맨몸 운동'] },
+          durationMinutes: { type: Type.INTEGER, description: 'Safe duration in minutes (5 to 45)' },
+          difficulty: { type: Type.STRING, enum: ['gentle', 'moderate', 'lively'] },
+          guide: { type: Type.STRING, description: 'Step-by-step easy beginner guide with breathing/rest note' },
+        },
+        required: ['title', 'category', 'durationMinutes', 'difficulty', 'guide'],
+      },
+    },
+  },
+  required: ['planSummary', 'safetyTip', 'workouts'],
+};
+
+app.post('/api/ai/workout', async (req, res) => {
+  const startedAt = Date.now();
+  try {
+    const body = (req.body || {}) as {
+      todayKst?: unknown;
+      preferences?: {
+        experience?: string;
+        goal?: string;
+        intensity?: string;
+        preferredCategory?: string;
+        ageGroup?: string;
+        weeklyCompletedCount?: number;
+        weeklyCompletedMinutes?: number;
+      };
+    };
+
+    const ai = getGeminiClient();
+    const activeApiKey = getConfiguredApiKey();
+    if (!ai || !activeApiKey) {
+      res.status(503).json({
+        error: '서버에 GEMINI_API_KEY가 설정되어 있지 않아 AI 운동 추천을 실행할 수 없습니다.',
+        errorInfo: {
+          category: 'auth_or_key_config',
+          httpStatus: 503,
+          geminiStatus: 'MISSING_API_KEY',
+          durationMs: Date.now() - startedAt,
+          model: GEMINI_MODEL,
+        },
+      });
+      return;
+    }
+
+    const activeKeyHash = getKeyFingerprintId(activeApiKey);
+    const activeRpdCooldown = rpdCooldownByKeyHash.get(activeKeyHash);
+    if (activeRpdCooldown && activeRpdCooldown.untilMs > Date.now()) {
+      const retryAfterSeconds = Math.ceil((activeRpdCooldown.untilMs - Date.now()) / 1000);
+      const { resetAtKst } = computeResetInfo(retryAfterSeconds);
+      res.status(429).json({
+        error: `일일 AI 요청 한도를 초과했습니다. ${resetAtKst ?? '초기화 이후'}에 다시 시도해 주세요.`,
+        errorInfo: { category: 'quota_daily_or_plan', httpStatus: 429, retryAfterSeconds, resetAtKst },
+      });
+      return;
+    }
+
+    const prefs = body.preferences || {};
+    const expLabel =
+      prefs.experience === 'beginner_zero'
+        ? '운동 완전 초보 (거의 처음 시작)'
+        : prefs.experience === 'novice'
+        ? '입문 (가끔 걷기·스트레칭 정도)'
+        : '초급 (주 1~2회 가벼운 운동)';
+    const intensityLabel =
+      prefs.intensity === 'gentle'
+        ? '아주 순하게 (관절 부담 최소 · 짧은 시간)'
+        : prefs.intensity === 'lively'
+        ? '조금 활기차게 (충분한 휴식 포함)'
+        : '무리 없는 보통';
+    const prefCat = prefs.preferredCategory && prefs.preferredCategory !== '전체'
+      ? prefs.preferredCategory
+      : '스트레칭, 걷기, 요가, 맨몸 운동 중 균형 있게';
+
+    const systemInstruction = `
+당신은 운동 초보자를 배려하는 다정한 한국어 AI 운동 코치입니다.
+규칙:
+1. 반드시 '스트레칭', '걷기', '요가', '맨몸 운동' 카테고리 안에서만 추천하세요.
+2. 운동 경험(${expLabel}), 목표(${prefs.goal || '기초 체력 다지기'}), 난이도 설정(${intensityLabel})을 반영해 절대 무리하지 않는 운동 계획 3~4개를 구성하세요.
+3. 난이도가 'gentle'이면 5~15분 위주의 관절에 무리 없는 동작으로, 'moderate'는 10~20분, 'lively'라도 25분을 넘지 않는 초보자 친화 구성으로 작성하세요.
+4. guide에는 호흡법, 쉬어가는 기준, 통증이 느껴지면 즉시 멈추라는 안내 등 초보자용 구체적 방법을 한국어로 친절하게 적어주세요.
+5. 고중량, 극한 인터벌, 고난도 점프 동작은 절대 추천하지 마세요.
+`.trim();
+
+    const response = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: `날짜: ${String(body.todayKst || '')}
+사용자 연령대: ${String(prefs.ageGroup || '성인')}
+운동 경험: ${expLabel}
+운동 목표: ${String(prefs.goal || '기초 체력 다지기')}
+희망 난이도: ${intensityLabel}
+선호 운동: ${prefCat}
+이번 주 완료 기록: ${Number(prefs.weeklyCompletedCount || 0)}회 (${Number(prefs.weeklyCompletedMinutes || 0)}분)`,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: workoutCoachSchema,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      },
+    });
+
+    const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+      planSummary?: unknown;
+      safetyTip?: unknown;
+      workouts?: Array<Record<string, unknown>>;
+    };
+
+    const validCategories = new Set(['스트레칭', '걷기', '요가', '맨몸 운동']);
+    const validDiff = new Set(['gentle', 'moderate', 'lively']);
+    const workouts = (Array.isArray(parsed.workouts) ? parsed.workouts : [])
+      .map((w) => {
+        const durRaw = Number(w.durationMinutes);
+        const durationMinutes = Number.isFinite(durRaw)
+          ? Math.min(45, Math.max(5, Math.round(durRaw)))
+          : 15;
+        return {
+          title: typeof w.title === 'string' ? w.title.trim().slice(0, 60) : '',
+          category: validCategories.has(String(w.category)) ? String(w.category) : '스트레칭',
+          durationMinutes,
+          difficulty: validDiff.has(String(w.difficulty)) ? String(w.difficulty) : (prefs.intensity || 'gentle'),
+          guide: typeof w.guide === 'string' ? w.guide.trim().slice(0, 220) : '',
+        };
+      })
+      .filter((w) => w.title.length > 0)
+      .slice(0, 5);
+
+    if (workouts.length === 0) {
+      res.status(502).json({ error: '운동 추천을 생성하지 못했습니다. 다시 시도해 주세요.' });
+      return;
+    }
+
+    res.json({
+      planSummary:
+        typeof parsed.planSummary === 'string' && parsed.planSummary.trim()
+          ? parsed.planSummary.trim()
+          : '초보자도 부담 없이 따라 할 수 있는 맞춤 운동 계획입니다.',
+      safetyTip:
+        typeof parsed.safetyTip === 'string' && parsed.safetyTip.trim()
+          ? parsed.safetyTip.trim()
+          : '운동 중 숨을 참지 말고, 관절이나 허리에 불편함이 느껴지면 강도를 낮추고 잠시 쉬어 주세요.',
+      workouts,
+    });
+  } catch (err) {
+    const classified = classifyGeminiError(err);
+    res.status(classified.httpStatus).json({
+      error: classified.userMessage,
+      errorInfo: {
+        category: classified.category,
+        httpStatus: classified.httpStatus,
+        geminiStatus: classified.geminiStatus,
+        quotaDimension: classified.quotaDimension,
+        retryAfterSeconds: classified.retryAfterSeconds,
+        resetAtKst: classified.resetAtKst,
+        model: GEMINI_MODEL,
+      },
+    });
+  }
+});
+
 async function startServer() {
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
@@ -1402,7 +1735,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`MY DAY server listening on http://localhost:${PORT}`);
+    console.log(`HARUON.하루온 server listening on http://localhost:${PORT}`);
   });
 }
 

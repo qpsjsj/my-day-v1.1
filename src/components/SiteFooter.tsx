@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { ChevronUp, ExternalLink } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 
 interface SiteFooterProps {
   maxWidthClass?: string;
@@ -48,16 +49,14 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({
   return (
     <footer className="w-full border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]">
       <div
-        className={`${maxWidthClass} mx-auto px-6 md:px-10 py-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6`}
+        className={`${maxWidthClass} mx-auto px-4 sm:px-6 lg:px-10 py-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6`}
       >
-        {/* Left: Corporate-style site & maker info */}
-        <div className="space-y-1.5 min-w-0">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className="text-base font-bold tracking-tight text-[var(--text-primary)]">
-              MY DAY
-            </span>
+        {/* Left: Site & maker info */}
+        <div className="space-y-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <BrandLogo size="sm" showKorean className="text-[var(--text-primary)]" />
             <span className="text-xs text-[var(--text-muted)]">
-              당신의 하루를 당신답게
+              당신의 하루를 더 가치 있게.
             </span>
           </div>
 
@@ -72,7 +71,7 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({
           <p className="text-xs text-[var(--text-muted)]">© 2026 박상준</p>
         </div>
 
-        {/* Right: FAMILY SITE drop-up (links always remain in DOM/HTML even when collapsed) */}
+        {/* Right: FAMILY SITE drop-up */}
         <div ref={containerRef} className="relative self-start sm:self-center shrink-0">
           <div
             id={listId}
@@ -107,7 +106,7 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({
             onClick={() => setOpen((prev) => !prev)}
             aria-expanded={open}
             aria-controls={listId}
-            className="min-w-[180px] inline-flex items-center justify-between gap-4 px-4 py-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)] text-xs font-semibold tracking-wide text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap"
+            className="min-w-[180px] min-h-[40px] inline-flex items-center justify-between gap-4 px-4 py-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)] text-xs font-semibold tracking-wide text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap"
           >
             <span>FAMILY SITE</span>
             <ChevronUp

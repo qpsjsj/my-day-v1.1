@@ -56,9 +56,14 @@ export const ExpenseWidget: React.FC<ExpenseWidgetProps> = ({
     .reduce((acc, cur) => acc + cur.amount, 0);
 
   const hasBudget = monthlyBudget > 0;
-  const budgetPct = hasBudget
-    ? Math.min(100, Math.round((monthlyExpenseTotal / monthlyBudget) * 100))
-    : 0;
+  const rawPct = hasBudget ? (monthlyExpenseTotal / monthlyBudget) * 100 : null;
+  const displayPctLabel =
+    rawPct === null
+      ? '예산 미설정'
+      : rawPct > 0 && rawPct < 1
+      ? `${rawPct.toFixed(1)}%`
+      : `${Math.round(rawPct)}%`;
+  const progressBarPct = rawPct === null ? 0 : Math.min(100, Math.round(rawPct));
   const remaining = monthlyBudget - monthlyExpenseTotal;
 
   const handleAdd = (e: React.FormEvent) => {
@@ -107,7 +112,20 @@ export const ExpenseWidget: React.FC<ExpenseWidgetProps> = ({
     <div className="planner-surface rounded-2xl p-5 flex flex-col gap-4">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h3 className="text-base font-bold">지출 기록</h3>
+          <div className="flex items-center gap-2">
+            <h3 className="text-base font-bold">지출 기록</h3>
+            <span
+              className={`px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums ${
+                !hasBudget
+                  ? 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                  : rawPct !== null && rawPct > 100
+                  ? 'bg-red-500/15 text-red-600 dark:text-red-400'
+                  : 'bg-[var(--bg-subtle)] text-[var(--accent-primary)]'
+              }`}
+            >
+              {hasBudget ? `지출 비율 ${displayPctLabel}` : '예산 미설정'}
+            </span>
+          </div>
           <p className="text-xs text-[var(--text-muted)] mt-0.5 tabular-nums">
             이번 달 합계 {monthlyExpenseTotal.toLocaleString('ko-KR')}원
           </p>
@@ -117,13 +135,13 @@ export const ExpenseWidget: React.FC<ExpenseWidgetProps> = ({
           <button
             type="button"
             onClick={() => {
-              setBudgetDraft(String(monthlyBudget));
+              setBudgetDraft(String(monthlyBudget > 0 ? monthlyBudget : ''));
               setEditingBudget(true);
             }}
             className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer tabular-nums"
           >
             <span>
-              {hasBudget ? `예산 ${monthlyBudget.toLocaleString('ko-KR')}원` : '월 예산 설정'}
+              {hasBudget ? `예산 ${monthlyBudget.toLocaleString('ko-KR')}원` : '예산 설정'}
             </span>
             <Pencil className="w-3 h-3" />
           </button>
@@ -145,8 +163,9 @@ export const ExpenseWidget: React.FC<ExpenseWidgetProps> = ({
               step={10000}
               value={budgetDraft}
               onChange={(e) => setBudgetDraft(e.target.value)}
+              placeholder="예: 500000"
               aria-label="월 예산 금액"
-              className="w-24 px-2 py-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-xs tabular-nums"
+              className="w-28 px-2 py-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-xs tabular-nums"
             />
             <button
               type="submit"
@@ -158,6 +177,13 @@ export const ExpenseWidget: React.FC<ExpenseWidgetProps> = ({
             >
               저장
             </button>
+            <button
+              type="button"
+              onClick={() => setEditingBudget(false)}
+              className="px-1.5 py-1 rounded-lg text-xs text-[var(--text-muted)] cursor-pointer"
+            >
+              취소
+            </button>
           </form>
         )}
       </div>
@@ -168,7 +194,7 @@ export const ExpenseWidget: React.FC<ExpenseWidgetProps> = ({
           <div
             className="h-full rounded-full transition-all"
             style={{
-              width: `${budgetPct}%`,
+              width: `${progressBarPct}%`,
               backgroundColor:
                 hasBudget && remaining < 0 ? '#DC2626' : 'var(--accent-primary)',
             }}
@@ -176,7 +202,7 @@ export const ExpenseWidget: React.FC<ExpenseWidgetProps> = ({
         </div>
         {hasBudget ? (
           <div className="flex justify-between text-[11px] text-[var(--text-muted)] tabular-nums">
-            <span>예산 대비 {budgetPct}% 사용</span>
+            <span>예산 대비 {displayPctLabel} 사용</span>
             <span className={remaining < 0 ? 'text-red-600 dark:text-red-400 font-semibold' : ''}>
               {remaining >= 0
                 ? `남은 예산 ${remaining.toLocaleString('ko-KR')}원`
@@ -184,9 +210,21 @@ export const ExpenseWidget: React.FC<ExpenseWidgetProps> = ({
             </span>
           </div>
         ) : (
-          <p className="text-[11px] text-[var(--text-muted)]">
-            월 예산을 입력하면 예산 대비 지출 비율을 확인할 수 있습니다.
-          </p>
+          <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+            <span>예산 미설정 · 월 예산을 입력하면 지출 비율이 자동 계산됩니다.</span>
+            {!editingBudget && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBudgetDraft('');
+                  setEditingBudget(true);
+                }}
+                className="text-[var(--accent-primary)] font-semibold hover:underline cursor-pointer shrink-0 ml-2"
+              >
+                예산 설정
+              </button>
+            )}
+          </div>
         )}
       </div>
 

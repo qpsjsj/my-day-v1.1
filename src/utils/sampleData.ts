@@ -1,6 +1,7 @@
 import {
   AccentId,
   BuiltinWidgetId,
+  FontChoice,
   PlannerState,
   ThemeId,
 } from '../types/planner';
@@ -15,10 +16,10 @@ export const THEME_OPTIONS: Array<{
 }> = [
   {
     id: 'cream',
-    label: '크림',
-    description: '따뜻하고 차분한 종이 질감',
-    swatchBg: '#FAF7F0',
-    swatchSurface: '#FFFDF9',
+    label: '크림 베이지',
+    description: '따뜻하고 차분한 크림 베이지 바탕',
+    swatchBg: '#F9F5EC',
+    swatchSurface: '#FFFDF8',
   },
   {
     id: 'white',
@@ -30,8 +31,8 @@ export const THEME_OPTIONS: Array<{
   {
     id: 'sage',
     label: '세이지 그린',
-    description: '눈이 편안한 자연 초록빛',
-    swatchBg: '#F2F6F2',
+    description: '눈이 편안한 은은한 세이지 그린',
+    swatchBg: '#F1F5F1',
     swatchSurface: '#FBFDFB',
   },
   {
@@ -71,13 +72,19 @@ export const ACCENT_OPTIONS: Array<{
   primary: string;
   soft: string;
   contrast: string;
+  darkPrimary: string;
+  darkSoft: string;
+  darkContrast: string;
 }> = [
   {
     id: 'sage',
     label: '세이지 그린',
-    primary: '#4F7760',
-    soft: '#E7EFEA',
+    primary: '#52735F',
+    soft: '#E5EFE8',
     contrast: '#FFFFFF',
+    darkPrimary: '#8EB49B',
+    darkSoft: 'rgba(142, 180, 155, 0.2)',
+    darkContrast: '#121417',
   },
   {
     id: 'lavender',
@@ -85,6 +92,9 @@ export const ACCENT_OPTIONS: Array<{
     primary: '#6E5FA8',
     soft: '#EDEAF7',
     contrast: '#FFFFFF',
+    darkPrimary: '#A799DC',
+    darkSoft: 'rgba(167, 153, 220, 0.2)',
+    darkContrast: '#121417',
   },
   {
     id: 'charcoal',
@@ -92,6 +102,9 @@ export const ACCENT_OPTIONS: Array<{
     primary: '#2A2F36',
     soft: '#EAECEF',
     contrast: '#FFFFFF',
+    darkPrimary: '#D1D6DD',
+    darkSoft: 'rgba(209, 214, 221, 0.16)',
+    darkContrast: '#121417',
   },
   {
     id: 'ocean',
@@ -99,6 +112,9 @@ export const ACCENT_OPTIONS: Array<{
     primary: '#3B6E8C',
     soft: '#E6EFF4',
     contrast: '#FFFFFF',
+    darkPrimary: '#7CB3D4',
+    darkSoft: 'rgba(124, 179, 212, 0.2)',
+    darkContrast: '#121417',
   },
   {
     id: 'coral',
@@ -106,6 +122,9 @@ export const ACCENT_OPTIONS: Array<{
     primary: '#B5634D',
     soft: '#F5EAE7',
     contrast: '#FFFFFF',
+    darkPrimary: '#DE8C75',
+    darkSoft: 'rgba(222, 140, 117, 0.2)',
+    darkContrast: '#121417',
   },
   {
     id: 'forest',
@@ -113,6 +132,67 @@ export const ACCENT_OPTIONS: Array<{
     primary: '#2E5A44',
     soft: '#E3ECE7',
     contrast: '#FFFFFF',
+    darkPrimary: '#77B291',
+    darkSoft: 'rgba(119, 178, 145, 0.2)',
+    darkContrast: '#121417',
+  },
+];
+
+export const FONT_OPTIONS: Array<{
+  id: FontChoice;
+  label: string;
+  description: string;
+  sample: string;
+  className: string;
+}> = [
+  {
+    id: 'sans',
+    label: '깔끔한 고딕',
+    description: '기본 Noto Sans KR · 또렷한 가독성',
+    sample: '오늘의 일정과 목표 09:30',
+    className: 'font-planner-sans',
+  },
+  {
+    id: 'rounded',
+    label: '부드러운 둥근체',
+    description: 'Gowun Dodum · 온화한 일상 감성',
+    sample: '따뜻한 하루를 천천히 기록해요',
+    className: 'font-planner-rounded',
+  },
+  {
+    id: 'serif',
+    label: '차분한 명조체',
+    description: 'Noto Serif KR · 정돈된 사유',
+    sample: '차분하게 정리하는 하루의 조각들',
+    className: 'font-planner-serif',
+  },
+  {
+    id: 'mono',
+    label: '정갈한 모노체',
+    description: 'JetBrains Mono · 시간표·숫자 정렬',
+    sample: '09:30 - 11:00 Deep Focus',
+    className: 'font-planner-mono',
+  },
+  {
+    id: 'handwriting',
+    label: '손글씨 다이어리체',
+    description: 'Gaegu · 포근한 다이어리 손글씨 (OFL)',
+    sample: '오늘 나에게 주는 다정한 메모 한 줄',
+    className: 'font-planner-handwriting',
+  },
+  {
+    id: 'essay',
+    label: '고운 바탕 에세이체',
+    description: 'Gowun Batang · 서정적인 책·회고 느낌 (OFL)',
+    sample: '작은 실천이 모여 하루가 빛납니다',
+    className: 'font-planner-essay',
+  },
+  {
+    id: 'retro',
+    label: '레트로 도트체',
+    description: 'Galmuri11 · 깔끔한 픽셀 디지털 감성 (OFL)',
+    sample: 'HARUON 2026 · FOCUS 100%',
+    className: 'font-planner-retro',
   },
 ];
 
@@ -124,6 +204,11 @@ export const BUILTIN_WIDGET_META: Record<
     label: '달력 및 일정 관리',
     description: '월간·주간·일간 일정 확인과 시간 충돌 감지',
     defaultSize: 'wide',
+  },
+  one_thing: {
+    label: '오늘의 원씽 (핵심 1가지)',
+    description: '오늘 반드시 끝낼 가장 중요한 목표 1가지를 집중 관리',
+    defaultSize: 'compact',
   },
   todos: {
     label: '할 일 목록',
@@ -142,8 +227,18 @@ export const BUILTIN_WIDGET_META: Record<
   },
   focus: {
     label: '공부 및 업무 시간 관리',
-    description: '집중 타이머 및 목표 대비 실제 시간 기록',
+    description: '집중 타이머, 조용한 집중 모드 및 실제 시간 기록',
     defaultSize: 'compact',
+  },
+  daily_checkin: {
+    label: '기분·컨디션 & 한 줄 회고',
+    description: '하루의 컨디션과 짧은 회고를 날짜별로 차곡차곡 기록',
+    defaultSize: 'compact',
+  },
+  activity_summary: {
+    label: '주간·월간 실천 및 집중 요약',
+    description: '실제 할 일·습관·원씽·집중 시간 기록을 기간별로 요약',
+    defaultSize: 'wide',
   },
   expenses: {
     label: '수입 및 지출 관리',
@@ -170,11 +265,16 @@ export const BUILTIN_WIDGET_META: Record<
     description: '일정 충돌, 바쁜 시간대, 업무량을 분석해 제안',
     defaultSize: 'wide',
   },
+  ai_workout: {
+    label: 'AI 운동 코치',
+    description: '초보자 맞춤 스트레칭·걷기·요가·맨몸 운동 및 주간 기록',
+    defaultSize: 'wide',
+  },
 };
 
 export function createInitialPlannerState(_todayOverride?: string): PlannerState {
   return {
-    version: 2,
+    version: 3,
     stage: 'welcome',
     profile: {
       ageGroup: '20대',
@@ -183,6 +283,12 @@ export function createInitialPlannerState(_todayOverride?: string): PlannerState
       purposes: ['업무', '자기계발', '생활 관리'],
       busyHours: ['09:00-12:00', '14:00-18:00'],
       weeklyGoal: '',
+      workoutCoach: {
+        experience: 'beginner_zero',
+        goal: '기초 체력 다지기',
+        intensity: 'gentle',
+        preferredCategory: '전체',
+      },
     },
     design: {
       theme: 'cream',
@@ -190,7 +296,7 @@ export function createInitialPlannerState(_todayOverride?: string): PlannerState
       font: 'sans',
       defaultView: 'month',
       layout: 'simple',
-      weekStart: 'monday',
+      weekStart: 'sunday',
       timeFormat: '24h',
     },
     notifications: {
@@ -208,12 +314,16 @@ export function createInitialPlannerState(_todayOverride?: string): PlannerState
     },
     monthlyBudget: 0,
     widgets: [
+      { id: 'one_thing', type: 'builtin', visible: true, size: 'compact' },
       { id: 'todos', type: 'builtin', visible: true, size: 'compact' },
+      { id: 'daily_checkin', type: 'builtin', visible: true, size: 'compact' },
       { id: 'dday', type: 'builtin', visible: true, size: 'compact' },
       { id: 'habits', type: 'builtin', visible: true, size: 'compact' },
       { id: 'focus', type: 'builtin', visible: true, size: 'compact' },
       { id: 'expenses', type: 'builtin', visible: true, size: 'compact' },
       { id: 'notes', type: 'builtin', visible: true, size: 'compact' },
+      { id: 'activity_summary', type: 'builtin', visible: true, size: 'wide' },
+      { id: 'ai_workout', type: 'builtin', visible: true, size: 'wide' },
       { id: 'routines', type: 'builtin', visible: false, size: 'compact' },
       { id: 'checklists', type: 'builtin', visible: false, size: 'compact' },
       { id: 'ai_recommend', type: 'builtin', visible: true, size: 'wide' },
@@ -228,5 +338,7 @@ export function createInitialPlannerState(_todayOverride?: string): PlannerState
     notes: [],
     routines: [],
     checklists: [],
+    oneThings: [],
+    dailyCheckins: [],
   };
 }

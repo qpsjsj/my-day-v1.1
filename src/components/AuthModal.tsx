@@ -123,7 +123,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-xs font-semibold text-[var(--accent-primary)]">
-              MY DAY 계정 및 클라우드 저장
+              HARUON.하루온 계정 및 클라우드 저장
             </p>
             <h2 id="auth-modal-title" className="text-xl font-bold tracking-tight mt-0.5">
               {mode === 'login' ? '로그인' : '회원가입'}

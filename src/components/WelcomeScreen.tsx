@@ -1,12 +1,42 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowRight, CalendarDays, LogIn, LogOut, RefreshCw } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowRight, LogIn, LogOut } from 'lucide-react';
 import type { User } from 'firebase/auth';
+import { BrandLogo } from './BrandLogo';
 import { SiteFooter } from './SiteFooter';
-import {
-  HEALING_SCENES,
-  HealingQuoteCategory,
-  UPLIFTING_QUOTES,
-} from '../data/healingContent';
+import { FAMOUS_QUOTES, HEALING_SCENES } from '../data/healingContent';
+
+const CORE_FEATURES = [
+  {
+    num: '01.',
+    title: '일정 관리',
+    description:
+      '월간·주간·일간 달력과 시간 충돌 감지로 하루의 약속과 핵심 일정을 정돈합니다.',
+  },
+  {
+    num: '02.',
+    title: '공부 타이머',
+    description:
+      '무제한 시간 설정, 자동 휴식 전환, 공부 목록 순차 실행으로 온전한 몰입을 돕습니다.',
+  },
+  {
+    num: '03.',
+    title: '습관 관리',
+    description:
+      '무제한 연속 실천 기록과 주간 목표별 달성률로 매일의 작은 루틴을 이어갑니다.',
+  },
+  {
+    num: '04.',
+    title: '지출 분석',
+    description:
+      '월 예산 대비 지출 비율을 자동 계산해 소비 흐름을 한눈에 가볍게 파악합니다.',
+  },
+  {
+    num: '05.',
+    title: 'AI 일정 추천',
+    description:
+      '자연어 한 줄로 빈 시간대 일정 배치, 오늘 할 일, 맞춤 운동 계획까지 제안받습니다.',
+  },
+] as const;
 
 interface WelcomeScreenProps {
   hasExistingPlanner: boolean;
@@ -31,74 +61,75 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onOpenAuth,
   onLogout,
 }) => {
-  const [sceneIdx, setSceneIdx] = useState<number>(() =>
-    Math.floor(Math.random() * HEALING_SCENES.length)
+  const [currentScene] = useState(
+    () => HEALING_SCENES[Math.floor(Math.random() * HEALING_SCENES.length)]
   );
-  const [quoteCategory, setQuoteCategory] = useState<'all' | HealingQuoteCategory>('all');
-  const filteredQuotes = useMemo(() => {
-    if (quoteCategory === 'all') return UPLIFTING_QUOTES;
-    return UPLIFTING_QUOTES.filter((q) => q.category === quoteCategory);
-  }, [quoteCategory]);
-
-  const [quoteIdx, setQuoteIdx] = useState<number>(() =>
-    Math.floor(Math.random() * UPLIFTING_QUOTES.length)
+  const [currentQuote] = useState(
+    () => FAMOUS_QUOTES[Math.floor(Math.random() * FAMOUS_QUOTES.length)]
   );
   const [imgError, setImgError] = useState(false);
 
-  const safeSceneIdx = sceneIdx % HEALING_SCENES.length;
-  const safeQuoteIdx = quoteIdx % filteredQuotes.length;
-  const currentScene = HEALING_SCENES[safeSceneIdx];
-  const currentQuote = filteredQuotes[safeQuoteIdx];
-
-  const handleCategoryChange = (nextCategory: 'all' | HealingQuoteCategory) => {
-    setQuoteCategory(nextCategory);
-    const pool =
-      nextCategory === 'all'
-        ? UPLIFTING_QUOTES
-        : UPLIFTING_QUOTES.filter((q) => q.category === nextCategory);
-    setQuoteIdx(Math.floor(Math.random() * pool.length));
-  };
-
-  const handleShuffleHealing = () => {
-    setImgError(false);
-    setSceneIdx((prev) => {
-      if (HEALING_SCENES.length <= 1) return 0;
-      let next = Math.floor(Math.random() * HEALING_SCENES.length);
-      if (next === prev) next = (prev + 1) % HEALING_SCENES.length;
-      return next;
-    });
-    setQuoteIdx((prev) => {
-      if (filteredQuotes.length <= 1) return 0;
-      let next = Math.floor(Math.random() * filteredQuotes.length);
-      if (next === prev) next = (prev + 1) % filteredQuotes.length;
-      return next;
-    });
-  };
-
   return (
     <div className="min-h-screen flex flex-col justify-between bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Clean Top Bar */}
-      <header className="w-full max-w-[1280px] mx-auto px-6 md:px-10 py-6 flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-hairline)]">
-        <div className="flex items-baseline gap-3 whitespace-nowrap shrink-0">
-          <span className="text-xl font-bold tracking-tight">MY DAY</span>
-        </div>
-        <span className="hidden md:inline text-sm text-[var(--text-secondary)] whitespace-nowrap">
-          당신의 하루를 당신답게
-        </span>
+      {/* Clean Three-Zone Top Bar */}
+      <header className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-10 py-4 sm:py-5 flex items-center justify-between gap-4 sm:gap-8 border-b border-[var(--border-hairline)]">
+        <a
+          href="#top"
+          className="inline-flex items-center whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-lg"
+        >
+          <BrandLogo size="md" showKorean />
+        </a>
+
+        <nav
+          aria-label="주요 기능 안내"
+          className="hidden lg:flex items-center gap-6 text-sm font-medium text-[var(--text-secondary)]"
+        >
+          <a
+            href="#features"
+            className="hover:text-[var(--text-primary)] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+          >
+            일정 관리
+          </a>
+          <a
+            href="#features"
+            className="hover:text-[var(--text-primary)] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+          >
+            공부 타이머
+          </a>
+          <a
+            href="#features"
+            className="hover:text-[var(--text-primary)] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+          >
+            습관 관리
+          </a>
+          <a
+            href="#features"
+            className="hover:text-[var(--text-primary)] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+          >
+            지출 분석
+          </a>
+          <a
+            href="#features"
+            className="hover:text-[var(--text-primary)] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+          >
+            AI 일정 추천
+          </a>
+        </nav>
+
         <div className="flex items-center gap-2 shrink-0">
           {authReady && onOpenAuth && !user && (
             <button
               type="button"
               onClick={() => onOpenAuth('login')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs sm:text-sm font-medium rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LogIn className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-              <span>로그인 · 회원가입</span>
+              <span>로그인</span>
             </button>
           )}
           {authReady && user && (
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-xs">
-              <span className="font-medium truncate max-w-[140px]">
+            <div className="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 min-h-[40px] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-xs">
+              <span className="font-medium truncate max-w-[96px] sm:max-w-[140px]">
                 {user.displayName?.trim() || user.email}
               </span>
               {onLogout && (
@@ -106,7 +137,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   type="button"
                   onClick={onLogout}
                   title="로그아웃"
-                  className="inline-flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">로그아웃</span>
@@ -117,173 +148,167 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           <button
             type="button"
             onClick={onContinueExisting}
-            className="px-4 py-2 text-sm font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-3.5 sm:px-4 py-2 min-h-[40px] text-xs sm:text-sm font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            style={{
+              backgroundColor: 'var(--accent-primary)',
+              color: 'var(--accent-contrast)',
+            }}
           >
             {hasExistingPlanner
-              ? `${activePlannerName ? `${activePlannerName} 이어하기` : '기존 플래너 이어하기'}`
-              : '바로 시작하기'}
+              ? activePlannerName
+                ? `${activePlannerName} 이어하기`
+                : '플래너 열기'
+              : '시작하기'}
           </button>
         </div>
       </header>
 
-      {/* Main Hero Split */}
-      <main className="flex-1 w-full max-w-[1280px] mx-auto px-6 md:px-10 py-10 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
-        <div className="lg:col-span-6 space-y-7">
-          <p className="text-sm font-medium text-[var(--accent-primary)] tracking-wide">
-            MY DAY · AI 맞춤형 라이프 플래너
-          </p>
-
-          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight leading-[1.2] text-balance">
-            당신의 하루를 더 쉽게
-            <br />
-            <span className="text-[var(--text-secondary)] font-semibold">
-              나에게 맞는 플래너를 만들어 보세요.
-            </span>
-          </h1>
-
-          <p className="text-base sm:text-lg text-[var(--text-secondary)] leading-relaxed max-w-xl">
-            달력과 일정 관리부터 할 일, 습관, D-day, 지출 기록까지 내 생활 패턴에 맞게 자유롭게 구성할 수 있습니다.
-            원하는 기능을 자연어로 말하면 AI가 플래너를 함께 맞춰 줍니다.
-          </p>
-
-          <div className="flex flex-wrap items-center gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onStartOnboarding}
-              className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl text-base font-semibold transition-transform active:scale-[0.99] whitespace-nowrap cursor-pointer"
-              style={{
-                backgroundColor: 'var(--accent-primary)',
-                color: 'var(--accent-contrast)',
-              }}
-            >
-              <span>나만의 플래너 만들기</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onCreateBlankPlanner}
-              className="px-5 py-3.5 rounded-xl text-sm font-semibold border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors whitespace-nowrap cursor-pointer"
-            >
-              빈 플래너 만들기
-            </button>
-
-            {hasExistingPlanner && (
-              <button
-                type="button"
-                onClick={onContinueExisting}
-                className="px-4 py-3.5 rounded-xl text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors whitespace-nowrap cursor-pointer"
-              >
-                기존 플래너 열기
-              </button>
-            )}
-          </div>
-
-          {authReady && !user && onOpenAuth && (
-            <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-              내 플래너를 여러 기기에서 안전하게 보관하려면{' '}
-              <button
-                type="button"
-                onClick={() => onOpenAuth('login')}
-                className="text-[var(--accent-primary)] font-semibold hover:underline cursor-pointer"
-              >
-                로그인
-              </button>{' '}
-              또는{' '}
-              <button
-                type="button"
-                onClick={() => onOpenAuth('signup')}
-                className="text-[var(--accent-primary)] font-semibold hover:underline cursor-pointer"
-              >
-                회원가입
-              </button>
-              을 이용해 보세요.
+      {/* Main Content */}
+      <main id="top" className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-12 lg:py-16 space-y-14 lg:space-y-20">
+        {/* Hero Split */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 items-center">
+          <div className="lg:col-span-6 space-y-6 order-2 lg:order-1">
+            <p className="text-xs sm:text-sm font-medium text-[var(--accent-primary)]">
+              HARUON.하루온 · AI 맞춤형 라이프 플래너
             </p>
-          )}
 
-          <div className="pt-6 border-t border-[var(--border-hairline)] grid grid-cols-3 gap-6 max-w-lg">
-            <div>
-              <p className="text-sm font-semibold">자유로운 구성</p>
-              <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                필요한 위젯만 골라 배치
-              </p>
-            </div>
-            <div>
-              <p className="text-sm font-semibold">자연어 AI 요청</p>
-              <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                말로 일정 정리와 위젯 추가
-              </p>
-            </div>
-            <div>
-              <p className="text-sm font-semibold">즉시 테마 반영</p>
-              <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                크림·세이지·다크 등 7종
-              </p>
-            </div>
-          </div>
-        </div>
+            <h1 className="text-3xl sm:text-5xl font-bold tracking-tight leading-[1.2] text-balance">
+              당신의 하루를 더 가치 있게.
+            </h1>
 
-        {/* Right Column: Random Healing Photo + Calligraphy Quote Underneath */}
-        <div className="lg:col-span-6 space-y-5">
-          <div className="rounded-2xl overflow-hidden border border-[var(--border-hairline)] bg-[var(--bg-surface)] aspect-[4/3]">
-            {!imgError ? (
-              <img
-                src={currentScene.src}
-                alt={currentScene.alt}
-                referrerPolicy="no-referrer"
-                onError={() => setImgError(true)}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-10 bg-[var(--bg-subtle)] text-center gap-3">
-                <CalendarDays className="w-10 h-10 text-[var(--accent-primary)]" />
-                <p className="text-base font-semibold">MY DAY</p>
-                <p className="text-sm text-[var(--text-secondary)]">당신의 하루를 당신답게</p>
-              </div>
+            <p className="text-sm sm:text-base lg:text-lg text-[var(--text-secondary)] leading-relaxed max-w-xl">
+              따뜻한 크림 베이지와 차분한 세이지 그린 공간에서 일정 관리, 공부 타이머, 습관 추적, 지출 분석을 한눈에 정리하세요.
+              원하는 계획을 말하면 AI가 오늘의 일정과 할 일까지 함께 맞춰 줍니다.
+            </p>
+
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={onStartOnboarding}
+                className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 min-h-[46px] rounded-xl text-sm sm:text-base font-semibold transition-transform active:scale-[0.99] whitespace-nowrap cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--accent-primary)',
+                  color: 'var(--accent-contrast)',
+                }}
+              >
+                <span>나만의 플래너 만들기</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onCreateBlankPlanner}
+                className="px-5 py-3.5 min-h-[46px] rounded-xl text-sm font-semibold border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors whitespace-nowrap cursor-pointer"
+              >
+                빈 플래너 만들기
+              </button>
+
+              {hasExistingPlanner && (
+                <button
+                  type="button"
+                  onClick={onContinueExisting}
+                  className="px-4 py-3.5 min-h-[46px] rounded-xl text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  기존 플래너 열기
+                </button>
+              )}
+            </div>
+
+            {authReady && !user && onOpenAuth && (
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                여러 기기에서 일정을 안전하게 이어가려면{' '}
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth('login')}
+                  className="text-[var(--accent-primary)] font-semibold hover:underline cursor-pointer"
+                >
+                  로그인
+                </button>{' '}
+                또는{' '}
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth('signup')}
+                  className="text-[var(--accent-primary)] font-semibold hover:underline cursor-pointer"
+                >
+                  회원가입
+                </button>
+                을 이용해 보세요.
+              </p>
             )}
           </div>
 
-          <div className="px-2 pt-1 text-center space-y-2.5">
-            <blockquote className="font-calligraphy text-2xl sm:text-3xl leading-snug text-[var(--text-primary)] text-balance">
-              “{currentQuote.text}”
-            </blockquote>
-            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-xs text-[var(--text-muted)]">
-              <span>{currentQuote.author}</span>
-              <span aria-hidden="true">·</span>
-              <div className="inline-flex items-center gap-2" role="group" aria-label="문구 분류 선택">
-                {(
-                  [
-                    { id: 'all', label: '전체' },
-                    { id: 'quote', label: '명언' },
-                    { id: 'bible', label: '성경구절' },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => handleCategoryChange(tab.id)}
-                    className={`transition-colors cursor-pointer whitespace-nowrap ${
-                      quoteCategory === tab.id
-                        ? 'font-semibold text-[var(--text-primary)] underline underline-offset-4'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={handleShuffleHealing}
-                className="inline-flex items-center gap-1 text-[var(--accent-primary)] hover:underline cursor-pointer whitespace-nowrap"
-              >
-                <RefreshCw className="w-3 h-3" />
-                <span>다른 힐링 문구 보기</span>
-              </button>
+          {/* Right Column: Random Healing Image + Random Quote */}
+          <div className="lg:col-span-6 space-y-4 order-1 lg:order-2">
+            <div className="rounded-2xl overflow-hidden border border-[var(--border-hairline)] bg-[var(--bg-surface)] aspect-[4/3]">
+              {!imgError ? (
+                <img
+                  src={currentScene.src}
+                  alt={currentScene.alt}
+                  referrerPolicy="no-referrer"
+                  onError={() => setImgError(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center p-10 bg-[var(--bg-subtle)] text-center gap-3">
+                  <BrandLogo size="lg" showKorean />
+                  <p className="text-sm text-[var(--text-secondary)]">
+                    당신의 하루를 더 가치 있게.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="px-2 pt-1 text-center space-y-2">
+              <blockquote className="font-calligraphy text-xl sm:text-2xl lg:text-3xl leading-snug text-[var(--text-primary)] text-balance">
+                “{currentQuote.text}”
+              </blockquote>
+              <p className="text-xs text-[var(--text-muted)]">
+                — {currentQuote.author}
+              </p>
             </div>
           </div>
-        </div>
+        </section>
+
+        {/* Core Features Showcase */}
+        <section
+          id="features"
+          className="pt-8 sm:pt-10 border-t border-[var(--border-hairline)] space-y-6"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-[var(--accent-primary)]">
+                HARUON.하루온 핵심 기능
+              </p>
+              <h2 className="text-xl sm:text-2xl font-bold tracking-tight">
+                하루의 계획부터 집중과 회고까지 한곳에서
+              </h2>
+            </div>
+            <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+              모바일과 PC 어느 화면에서도 편안하게 이어집니다.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            {CORE_FEATURES.map((feat) => (
+              <div
+                key={feat.num}
+                className="planner-surface rounded-2xl p-5 space-y-2.5 flex flex-col justify-between"
+              >
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-[var(--accent-primary)] tabular-nums">
+                    {feat.num}
+                  </span>
+                  <h3 className="text-base font-bold tracking-tight">
+                    {feat.title}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                    {feat.description}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
       </main>
 
       <SiteFooter maxWidthClass="max-w-[1280px]" />

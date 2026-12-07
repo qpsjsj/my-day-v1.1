@@ -15,7 +15,15 @@ export type AccentId =
   | 'coral'
   | 'forest';
 
-export type FontChoice = 'sans' | 'rounded' | 'serif' | 'mono';
+export type FontChoice =
+  | 'sans'
+  | 'rounded'
+  | 'serif'
+  | 'mono'
+  | 'handwriting'
+  | 'essay'
+  | 'retro';
+
 export type CalendarViewMode = 'month' | 'week' | 'day';
 export type LayoutStyle = 'simple' | 'diary' | 'timetable';
 export type WeekStartDay = 'sunday' | 'monday';
@@ -26,15 +34,37 @@ export type RepeatRule = 'none' | 'daily' | 'weekly' | 'monthly';
 
 export type BuiltinWidgetId =
   | 'calendar'
+  | 'one_thing'
   | 'todos'
   | 'dday'
   | 'habits'
   | 'focus'
   | 'expenses'
   | 'notes'
+  | 'daily_checkin'
+  | 'activity_summary'
   | 'routines'
   | 'checklists'
-  | 'ai_recommend';
+  | 'ai_recommend'
+  | 'ai_workout';
+
+export type WorkoutExperienceLevel = 'beginner_zero' | 'novice' | 'light_regular';
+export type WorkoutGoal =
+  | '기초 체력 다지기'
+  | '유연성 · 자세 교정'
+  | '기분 전환 · 스트레스 해소'
+  | '가벼운 체중 관리';
+export type WorkoutIntensity = 'gentle' | 'moderate' | 'lively';
+export type WorkoutCategory = '스트레칭' | '걷기' | '요가' | '맨몸 운동';
+
+export interface WorkoutCoachProfile {
+  experience: WorkoutExperienceLevel;
+  goal: WorkoutGoal;
+  intensity: WorkoutIntensity;
+  preferredCategory: '전체' | WorkoutCategory;
+  lastPlanSummary?: string;
+  lastSafetyTip?: string;
+}
 
 export interface UserProfile {
   ageGroup: '10대 이하' | '10대' | '20대' | '30대' | '40대' | '50대 이상';
@@ -43,6 +73,7 @@ export interface UserProfile {
   purposes: string[];
   busyHours: string[]; // e.g., ['09:00-12:00', '13:00-18:00']
   weeklyGoal: string;
+  workoutCoach?: WorkoutCoachProfile;
 }
 
 export interface DesignSettings {
@@ -69,7 +100,8 @@ export interface CategoryColorMap {
 export interface ScheduleEvent {
   id: string;
   title: string;
-  date: string; // YYYY-MM-DD in KST
+  date: string; // YYYY-MM-DD in KST (start date)
+  endDate?: string; // YYYY-MM-DD in KST (inclusive end date for multi-day schedules)
   startTime: string; // HH:mm
   endTime: string; // HH:mm
   memo: string;
@@ -98,7 +130,8 @@ export interface HabitItem {
 export interface DDayItem {
   id: string;
   title: string;
-  targetDate: string; // YYYY-MM-DD in KST
+  targetDate: string; // YYYY-MM-DD in KST (start date)
+  endDate?: string; // YYYY-MM-DD in KST (inclusive end date for multi-day exams/events)
   category: '시험' | '자격증' | '생일' | '기념일' | '기타';
 }
 
@@ -108,6 +141,11 @@ export interface FocusEntry {
   targetMinutes: number;
   actualMinutes: number;
   date: string; // YYYY-MM-DD
+  targetSeconds?: number;
+  actualSeconds?: number;
+  entryType?: 'study' | 'break';
+  status?: 'pending' | 'active' | 'completed';
+  completedAt?: string;
 }
 
 export interface ExpenseItem {
@@ -133,6 +171,10 @@ export interface RoutineItem {
   timeOfDay: '아침' | '오후' | '저녁' | '운동';
   durationMinutes: number;
   completedDates: string[];
+  source?: 'manual' | 'ai_coach';
+  workoutCategory?: WorkoutCategory;
+  difficulty?: WorkoutIntensity;
+  guide?: string;
 }
 
 export interface ChecklistItem {
@@ -140,6 +182,25 @@ export interface ChecklistItem {
   title: string;
   group: '준비물' | '장보기' | '여행' | '기타';
   checked: boolean;
+}
+
+export interface OneThingItem {
+  id: string;
+  date: string; // YYYY-MM-DD in KST
+  title: string;
+  note?: string;
+  completed: boolean;
+  updatedAt: string;
+}
+
+export type MoodLevel = 'calm' | 'good' | 'tired' | 'stressed' | 'excited';
+
+export interface DailyCheckinItem {
+  date: string; // YYYY-MM-DD in KST
+  mood?: MoodLevel;
+  energy?: 1 | 2 | 3 | 4 | 5;
+  reflection: string;
+  updatedAt: string;
 }
 
 export type CustomWidgetKind = 'checklist' | 'counter' | 'note_list' | 'exam_study';
@@ -191,6 +252,8 @@ export interface PlannerState {
   notes: NoteItem[];
   routines: RoutineItem[];
   checklists: ChecklistItem[];
+  oneThings?: OneThingItem[];
+  dailyCheckins?: DailyCheckinItem[];
 }
 
 export interface PlannerRecord {

@@ -23,6 +23,29 @@ export interface CloudAuthUserInfo {
   displayName: string;
 }
 
+const FIRESTORE_OP_TIMEOUT_MS = 12_000;
+
+async function withFirestoreTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timerId = setTimeout(() => {
+      const err = new Error(`Firestore operation timed out (${label})`) as Error & {
+        code?: string;
+      };
+      err.code = 'deadline-exceeded';
+      reject(err);
+    }, FIRESTORE_OP_TIMEOUT_MS);
+  });
+
+  try {
+    return await Promise.race([promise, timeoutPromise]);
+  } finally {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+    }
+  }
+}
+
 function normalizeWorkspaceForCloudIds(ws: PlannerWorkspace): PlannerWorkspace {
   const planners: PlannerRecord[] = ws.planners.map((p, idx) => ({
     ...p,
@@ -42,6 +65,7 @@ function normalizeWorkspaceForCloudIds(ws: PlannerWorkspace): PlannerWorkspace {
 
 export async function fetchUserCloudWorkspace(uid: string): Promise<{
   exists: boolean;
+  hasUserDoc: boolean;
   workspace: PlannerWorkspace | null;
 }> {
   const userPath = `users/${uid}`;
@@ -49,7 +73,7 @@ export async function fetchUserCloudWorkspace(uid: string): Promise<{
 
   let userSnap;
   try {
-    userSnap = await getDoc(doc(db, 'users', uid));
+    userSnap = await withFirestoreTimeout(getDoc(doc(db, 'users', uid)), 'getDoc:user');
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, userPath);
   }
@@ -57,13 +81,14 @@ export async function fetchUserCloudWorkspace(uid: string): Promise<{
   let plannersSnap;
   try {
     const q = query(collection(db, 'users', uid, 'planners'), where('ownerId', '==', uid));
-    plannersSnap = await getDocs(q);
+    plannersSnap = await withFirestoreTimeout(getDocs(q), 'getDocs:planners');
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, plannersPath);
   }
 
-  if (!userSnap.exists() || plannersSnap.empty) {
-    return { exists: false, workspace: null };
+  const hasUserDoc = userSnap.exists();
+  if (!hasUserDoc || plannersSnap.empty) {
+    return { exists: false, hasUserDoc, workspace: null };
   }
 
   const meta = userSnap.data() as {
@@ -87,7 +112,7 @@ export async function fetchUserCloudWorkspace(uid: string): Promise<{
       d.clientUpdatedAt ||
       (d.updatedAt?.toDate ? d.updatedAt.toDate().toISOString() : createdIso);
     rawPlanners.push({
-      plannerId: d.plannerId || docSnap.id,
+      plannerId: docSnap.id || d.plannerId || 'planner-initial',
       name: typeof d.name === 'string' && d.name.trim() ? d.name.trim() : '나의 플래너',
       createdAt: createdIso,
       updatedAt: updatedIso,
@@ -105,7 +130,7 @@ export async function fetchUserCloudWorkspace(uid: string): Promise<{
     planners: rawPlanners,
   });
 
-  return { exists: true, workspace };
+  return { exists: true, hasUserDoc: true, workspace };
 }
 
 export async function initializeUserCloudWorkspace(
@@ -114,33 +139,86 @@ export async function initializeUserCloudWorkspace(
 ): Promise<PlannerWorkspace> {
   const cleanWs = normalizeWorkspaceForCloudIds(rawWorkspace);
   const userPath = `users/${user.uid}`;
+  const plannersPath = `users/${user.uid}/planners`;
+  const userRef = doc(db, 'users', user.uid);
+
+  let userSnap;
+  try {
+    userSnap = await withFirestoreTimeout(getDoc(userRef), 'getDoc:initUser');
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, userPath);
+  }
+
+  let plannersSnap;
+  try {
+    const q = query(collection(db, 'users', user.uid, 'planners'), where('ownerId', '==', user.uid));
+    plannersSnap = await withFirestoreTimeout(getDocs(q), 'getDocs:initPlanners');
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, plannersPath);
+  }
+
   const batch = writeBatch(db);
 
-  batch.set(doc(db, 'users', user.uid), {
-    uid: user.uid,
-    email: user.email.slice(0, 254),
-    displayName: user.displayName.slice(0, 80),
-    stage: cleanWs.stage,
-    hasOpenedApp: Boolean(cleanWs.hasOpenedApp),
-    activePlannerId: cleanWs.activePlannerId,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-
-  for (const planner of cleanWs.planners) {
-    batch.set(doc(db, 'users', user.uid, 'planners', planner.plannerId), {
-      ownerId: user.uid,
-      plannerId: planner.plannerId,
-      name: planner.name,
-      clientUpdatedAt: (planner.updatedAt || new Date().toISOString()).slice(0, 64),
+  if (userSnap.exists()) {
+    // Preserve immutable uid & createdAt when user doc already exists
+    batch.update(userRef, {
+      email: user.email.slice(0, 254),
+      displayName: user.displayName.slice(0, 80),
+      stage: cleanWs.stage,
+      hasOpenedApp: Boolean(cleanWs.hasOpenedApp),
+      activePlannerId: cleanWs.activePlannerId,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    batch.set(userRef, {
+      uid: user.uid,
+      email: user.email.slice(0, 254),
+      displayName: user.displayName.slice(0, 80),
+      stage: cleanWs.stage,
+      hasOpenedApp: Boolean(cleanWs.hasOpenedApp),
+      activePlannerId: cleanWs.activePlannerId,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-      data: planner.data,
     });
   }
 
+  const existingPlannerIds = new Set<string>();
+  plannersSnap.forEach((docSnap) => {
+    existingPlannerIds.add(docSnap.id);
+  });
+
+  const nextPlannerIds = new Set(cleanWs.planners.map((p) => p.plannerId));
+
+  for (const planner of cleanWs.planners) {
+    const plannerRef = doc(db, 'users', user.uid, 'planners', planner.plannerId);
+    if (existingPlannerIds.has(planner.plannerId)) {
+      batch.update(plannerRef, {
+        name: planner.name,
+        data: planner.data,
+        clientUpdatedAt: (planner.updatedAt || new Date().toISOString()).slice(0, 64),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(plannerRef, {
+        ownerId: user.uid,
+        plannerId: planner.plannerId,
+        name: planner.name,
+        clientUpdatedAt: (planner.updatedAt || new Date().toISOString()).slice(0, 64),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        data: planner.data,
+      });
+    }
+  }
+
+  for (const existingId of existingPlannerIds) {
+    if (!nextPlannerIds.has(existingId)) {
+      batch.delete(doc(db, 'users', user.uid, 'planners', existingId));
+    }
+  }
+
   try {
-    await batch.commit();
+    await withFirestoreTimeout(batch.commit(), 'batchCommit:init');
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, userPath);
   }
@@ -230,8 +308,18 @@ export async function syncWorkspaceDiffToFirestore(
   }
 
   try {
-    await batch.commit();
+    await withFirestoreTimeout(batch.commit(), 'batchCommit:diff');
   } catch (error) {
+    const rawCode = (error as { code?: string })?.code ?? '';
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    const shouldReconcileFromServer =
+      rawCode === 'not-found' ||
+      rawCode === 'already-exists' ||
+      rawMsg.includes('No document to update') ||
+      rawMsg.includes('not-found');
+    if (shouldReconcileFromServer) {
+      return initializeUserCloudWorkspace(user, rawNextWorkspace);
+    }
     handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
   }
 
@@ -308,7 +396,7 @@ export function subscribeToUserCloudWorkspace(
           d.clientUpdatedAt ||
           (d.updatedAt?.toDate ? d.updatedAt.toDate().toISOString() : createdIso);
         list.push({
-          plannerId: d.plannerId || docSnap.id,
+          plannerId: docSnap.id || d.plannerId || 'planner-initial',
           name: typeof d.name === 'string' && d.name.trim() ? d.name.trim() : '나의 플래너',
           createdAt: createdIso,
           updatedAt: updatedIso,

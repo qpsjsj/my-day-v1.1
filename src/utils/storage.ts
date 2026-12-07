@@ -1,10 +1,14 @@
 import {
   AccentId,
   AppStage,
+  BuiltinWidgetId,
   CalendarViewMode,
+  DailyCheckinItem,
   DesignSettings,
   FontChoice,
   LayoutStyle,
+  MoodLevel,
+  OneThingItem,
   PlannerRecord,
   PlannerState,
   PlannerWorkspace,
@@ -34,17 +38,41 @@ const VALID_ACCENTS = new Set<AccentId>([
   'coral',
   'forest',
 ]);
-const VALID_FONTS = new Set<FontChoice>(['sans', 'rounded', 'serif', 'mono']);
+const VALID_FONTS = new Set<FontChoice>([
+  'sans',
+  'rounded',
+  'serif',
+  'mono',
+  'handwriting',
+  'essay',
+  'retro',
+]);
 const VALID_VIEWS = new Set<CalendarViewMode>(['month', 'week', 'day']);
 const VALID_LAYOUTS = new Set<LayoutStyle>(['simple', 'diary', 'timetable']);
+const VALID_BUILTIN_IDS = new Set<BuiltinWidgetId>([
+  'one_thing',
+  'todos',
+  'dday',
+  'habits',
+  'focus',
+  'expenses',
+  'notes',
+  'daily_checkin',
+  'activity_summary',
+  'routines',
+  'checklists',
+  'ai_recommend',
+  'ai_workout',
+]);
+const VALID_MOODS = new Set<MoodLevel>(['calm', 'good', 'tired', 'stressed', 'excited']);
 
-function sanitizeWidgets(
+export function sanitizeWidgetsList(
   rawWidgets: unknown,
   fallbackWidgets: WidgetPlacement[],
   customIds: Set<string>
 ): WidgetPlacement[] {
   if (!Array.isArray(rawWidgets) || rawWidgets.length === 0) {
-    return fallbackWidgets;
+    return fallbackWidgets.map((w) => ({ ...w }));
   }
   const seen = new Set<string>();
   const cleaned: WidgetPlacement[] = [];
@@ -52,9 +80,10 @@ function sanitizeWidgets(
     if (!item || typeof item !== 'object') continue;
     const w = item as Partial<WidgetPlacement>;
     if (typeof w.id !== 'string' || !w.id || seen.has(w.id)) continue;
-    const type: 'builtin' | 'custom' =
-      w.type === 'custom' && customIds.has(w.id) ? 'custom' : 'builtin';
-    if (w.type === 'custom' && !customIds.has(w.id)) continue;
+    const isCustom = w.type === 'custom';
+    if (isCustom && !customIds.has(w.id)) continue;
+    if (!isCustom && !VALID_BUILTIN_IDS.has(w.id as BuiltinWidgetId)) continue;
+    const type: 'builtin' | 'custom' = isCustom ? 'custom' : 'builtin';
     seen.add(w.id);
     cleaned.push({
       id: w.id,
@@ -63,14 +92,19 @@ function sanitizeWidgets(
       size: w.size === 'wide' ? 'wide' : 'compact',
     });
   }
-  // Ensure any builtin widgets from fallback not yet present are appended safely
+  const autoVisibleBuiltins = new Set([
+    'ai_workout',
+    'one_thing',
+    'daily_checkin',
+    'activity_summary',
+  ]);
   for (const fb of fallbackWidgets) {
     if (!seen.has(fb.id)) {
-      cleaned.push({ ...fb, visible: false });
+      cleaned.push({ ...fb, visible: autoVisibleBuiltins.has(fb.id) ? fb.visible : false });
       seen.add(fb.id);
     }
   }
-  return cleaned.length > 0 ? cleaned : fallbackWidgets;
+  return cleaned.length > 0 ? cleaned : fallbackWidgets.map((w) => ({ ...w }));
 }
 
 const LEGACY_SAMPLE_SCHEDULE_IDS = new Set(['sch-1', 'sch-2', 'sch-3', 'sch-4']);
@@ -84,12 +118,74 @@ const LEGACY_SAMPLE_ROUTINE_IDS = new Set(['rtn-1', 'rtn-2', 'rtn-3']);
 const LEGACY_SAMPLE_CHECKLIST_IDS = new Set(['chk-1', 'chk-2', 'chk-3']);
 const LEGACY_SAMPLE_WEEKLY_GOAL = '핵심 프로젝트 마감 및 주 3회 운동 습관 유지하기';
 
+function sanitizeOneThings(raw: unknown, today: string): OneThingItem[] {
+  if (!Array.isArray(raw)) return [];
+  const byDate = new Map<string, OneThingItem>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<OneThingItem>;
+    const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 120) : '';
+    if (!title) continue;
+    const date = isValidYmd(obj.date) ? obj.date.trim() : today;
+    byDate.set(date, {
+      id:
+        typeof obj.id === 'string' && obj.id.trim()
+          ? obj.id.trim().slice(0, 64)
+          : `one-${date}`,
+      date,
+      title,
+      ...(typeof obj.note === 'string' && obj.note.trim()
+        ? { note: obj.note.trim().slice(0, 240) }
+        : {}),
+      completed: Boolean(obj.completed),
+      updatedAt:
+        typeof obj.updatedAt === 'string' && obj.updatedAt
+          ? obj.updatedAt.slice(0, 40)
+          : new Date().toISOString(),
+    });
+  }
+  return Array.from(byDate.values()).slice(0, 500);
+}
+
+function sanitizeDailyCheckins(raw: unknown, today: string): DailyCheckinItem[] {
+  if (!Array.isArray(raw)) return [];
+  const byDate = new Map<string, DailyCheckinItem>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<DailyCheckinItem>;
+    const date = isValidYmd(obj.date) ? obj.date.trim() : today;
+    const mood = VALID_MOODS.has(obj.mood as MoodLevel) ? (obj.mood as MoodLevel) : undefined;
+    const energy =
+      typeof obj.energy === 'number' &&
+      Number.isInteger(obj.energy) &&
+      obj.energy >= 1 &&
+      obj.energy <= 5
+        ? (obj.energy as 1 | 2 | 3 | 4 | 5)
+        : undefined;
+    const reflection =
+      typeof obj.reflection === 'string' ? obj.reflection.trim().slice(0, 240) : '';
+    if (!mood && !energy && !reflection) continue;
+    byDate.set(date, {
+      date,
+      ...(mood ? { mood } : {}),
+      ...(energy ? { energy } : {}),
+      reflection,
+      updatedAt:
+        typeof obj.updatedAt === 'string' && obj.updatedAt
+          ? obj.updatedAt.slice(0, 40)
+          : new Date().toISOString(),
+    });
+  }
+  return Array.from(byDate.values()).slice(0, 1000);
+}
+
 export function sanitizePlannerState(
   parsed: Partial<PlannerState>,
   fallback: PlannerState = createInitialPlannerState()
 ): PlannerState {
   const today = getKstTodayString();
   const isLegacyV1 = typeof parsed.version !== 'number' || parsed.version < 2;
+  const isLegacyBeforeV3 = typeof parsed.version !== 'number' || parsed.version < 3;
   const rawDesign: Partial<DesignSettings> =
     parsed.design && typeof parsed.design === 'object' ? parsed.design : {};
 
@@ -109,7 +205,11 @@ export function sanitizePlannerState(
     layout: VALID_LAYOUTS.has(rawDesign.layout as LayoutStyle)
       ? (rawDesign.layout as LayoutStyle)
       : fallback.design.layout,
-    weekStart: rawDesign.weekStart === 'sunday' ? 'sunday' : 'monday',
+    weekStart: isLegacyBeforeV3
+      ? 'sunday'
+      : rawDesign.weekStart === 'monday'
+      ? 'monday'
+      : 'sunday',
     timeFormat: rawDesign.timeFormat === '12h' ? '12h' : '24h',
   };
 
@@ -125,6 +225,9 @@ export function sanitizePlannerState(
         .filter((ev) => ev && typeof ev === 'object' && typeof ev.id === 'string' && typeof ev.title === 'string')
         .filter((ev) => !(isLegacyV1 && LEGACY_SAMPLE_SCHEDULE_IDS.has(ev.id)))
         .map((ev) => {
+          const cleanDate = isValidYmd(ev.date) ? ev.date : today;
+          const cleanEndDate =
+            isValidYmd(ev.endDate) && ev.endDate > cleanDate ? ev.endDate : undefined;
           const hasStart = typeof ev.startTime === 'string' && ev.startTime.trim().length > 0;
           const hasEnd = typeof ev.endTime === 'string' && ev.endTime.trim().length > 0;
           const cleanStart = !hasStart
@@ -141,7 +244,8 @@ export function sanitizePlannerState(
             : '';
           return {
             ...ev,
-            date: isValidYmd(ev.date) ? ev.date : today,
+            date: cleanDate,
+            ...(cleanEndDate ? { endDate: cleanEndDate } : { endDate: undefined }),
             startTime: cleanStart,
             endTime: cleanEnd,
             memo: typeof ev.memo === 'string' ? ev.memo : '',
@@ -171,12 +275,24 @@ export function sanitizePlannerState(
 
   const todos = filterLegacy(parsed.todos, LEGACY_SAMPLE_TODO_IDS, fallback.todos);
   const habits = filterLegacy(parsed.habits, LEGACY_SAMPLE_HABIT_IDS, fallback.habits);
-  const ddays = filterLegacy(parsed.ddays, LEGACY_SAMPLE_DDAY_IDS, fallback.ddays);
+  const rawDdays = filterLegacy(parsed.ddays, LEGACY_SAMPLE_DDAY_IDS, fallback.ddays);
+  const ddays = rawDdays.map((d) => {
+    const cleanTarget = isValidYmd(d.targetDate) ? d.targetDate : today;
+    const cleanEnd =
+      isValidYmd(d.endDate) && d.endDate > cleanTarget ? d.endDate : undefined;
+    return {
+      ...d,
+      targetDate: cleanTarget,
+      ...(cleanEnd ? { endDate: cleanEnd } : { endDate: undefined }),
+    };
+  });
   const focusEntries = filterLegacy(parsed.focusEntries, LEGACY_SAMPLE_FOCUS_IDS, fallback.focusEntries);
   const expenses = filterLegacy(parsed.expenses, LEGACY_SAMPLE_EXPENSE_IDS, fallback.expenses);
   const notes = filterLegacy(parsed.notes, LEGACY_SAMPLE_NOTE_IDS, fallback.notes);
   const routines = filterLegacy(parsed.routines, LEGACY_SAMPLE_ROUTINE_IDS, fallback.routines);
   const checklists = filterLegacy(parsed.checklists, LEGACY_SAMPLE_CHECKLIST_IDS, fallback.checklists);
+  const oneThings = sanitizeOneThings(parsed.oneThings, today);
+  const dailyCheckins = sanitizeDailyCheckins(parsed.dailyCheckins, today);
 
   const rawWeeklyGoal =
     typeof parsed.profile?.weeklyGoal === 'string'
@@ -197,7 +313,7 @@ export function sanitizePlannerState(
   return {
     ...fallback,
     ...parsed,
-    version: 2,
+    version: 3,
     stage: VALID_STAGES.has(parsed.stage as AppStage)
       ? (parsed.stage as AppStage)
       : fallback.stage,
@@ -229,7 +345,7 @@ export function sanitizePlannerState(
         : {}),
     },
     monthlyBudget,
-    widgets: sanitizeWidgets(parsed.widgets, fallback.widgets, customIdSet),
+    widgets: sanitizeWidgetsList(parsed.widgets, fallback.widgets, customIdSet),
     customWidgets,
     schedules,
     todos,
@@ -240,6 +356,8 @@ export function sanitizePlannerState(
     notes,
     routines,
     checklists,
+    oneThings,
+    dailyCheckins,
   };
 }
 
@@ -254,6 +372,8 @@ export function hasPlannerUserData(data: PlannerState): boolean {
     data.expenses.length > 0 ||
     data.routines.length > 0 ||
     data.checklists.length > 0 ||
+    (data.oneThings?.length ?? 0) > 0 ||
+    (data.dailyCheckins?.length ?? 0) > 0 ||
     data.customWidgets.length > 0 ||
     Boolean(data.profile.weeklyGoal?.trim())
   );
@@ -339,7 +459,6 @@ export function sanitizePlannerWorkspace(raw: unknown): PlannerWorkspace {
   }
   const obj = raw as Record<string, unknown>;
 
-  // Multi-planner v3 format
   if (Array.isArray(obj.planners)) {
     const seenIds = new Set<string>();
     const planners: PlannerRecord[] = [];
@@ -402,7 +521,6 @@ export function sanitizePlannerWorkspace(raw: unknown): PlannerWorkspace {
     };
   }
 
-  // Legacy single-planner (v1/v2) migration -> preserve into first PlannerRecord
   const legacyState = sanitizePlannerState(obj as Partial<PlannerState>, createInitialPlannerState());
   const nowIso = new Date().toISOString();
   const stage = legacyState.stage;
@@ -592,7 +710,7 @@ export function validateImportedBackup(
   try {
     const parsed = JSON.parse(rawJson) as Record<string, unknown>;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { ok: false, error: '올바른 MY DAY 백업 JSON 형식이 아닙니다.' };
+      return { ok: false, error: '올바른 HARUON.하루온 백업 JSON 형식이 아닙니다.' };
     }
     if (Array.isArray(parsed.planners)) {
       const ws = sanitizePlannerWorkspace(parsed);
@@ -609,7 +727,7 @@ export function validateImportedBackup(
     if (!hasCoreShape) {
       return {
         ok: false,
-        error: 'MY DAY 플래너 데이터(일정·할 일·설정)가 포함되어 있지 않습니다.',
+        error: 'HARUON.하루온 플래너 데이터(일정·할 일·설정)가 포함되어 있지 않습니다.',
       };
     }
     const restored = sanitizePlannerState(single);
@@ -678,6 +796,15 @@ export function saveUserCachedWorkspace(uid: string, workspace: PlannerWorkspace
   }
 }
 
+const PENDING_META_PREFIX = 'haruon_pending_meta_v1_';
+
+export interface PendingSyncMeta {
+  updatedAt: string;
+  activePlannerId: string;
+  scheduleCount: number;
+  todoCount: number;
+}
+
 export function loadPendingSyncFlag(uid: string): boolean {
   if (typeof window === 'undefined' || !uid) return false;
   try {
@@ -687,13 +814,46 @@ export function loadPendingSyncFlag(uid: string): boolean {
   }
 }
 
-export function setPendingSyncFlag(uid: string, dirty: boolean): void {
+export function loadPendingSyncMeta(uid: string): PendingSyncMeta | null {
+  if (typeof window === 'undefined' || !uid) return null;
+  try {
+    const raw = window.localStorage.getItem(`${PENDING_META_PREFIX}${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingSyncMeta>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+      activePlannerId: typeof parsed.activePlannerId === 'string' ? parsed.activePlannerId : '',
+      scheduleCount: typeof parsed.scheduleCount === 'number' ? parsed.scheduleCount : 0,
+      todoCount: typeof parsed.todoCount === 'number' ? parsed.todoCount : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function setPendingSyncFlag(
+  uid: string,
+  dirty: boolean,
+  wsSnapshot?: PlannerWorkspace
+): void {
   if (typeof window === 'undefined' || !uid) return;
   try {
     if (dirty) {
       window.localStorage.setItem(`${PENDING_SYNC_PREFIX}${uid}`, '1');
+      if (wsSnapshot) {
+        const active = getActivePlannerRecord(wsSnapshot);
+        const meta: PendingSyncMeta = {
+          updatedAt: new Date().toISOString(),
+          activePlannerId: wsSnapshot.activePlannerId,
+          scheduleCount: active.data.schedules.length,
+          todoCount: active.data.todos.length,
+        };
+        window.localStorage.setItem(`${PENDING_META_PREFIX}${uid}`, JSON.stringify(meta));
+      }
     } else {
       window.localStorage.removeItem(`${PENDING_SYNC_PREFIX}${uid}`);
+      window.localStorage.removeItem(`${PENDING_META_PREFIX}${uid}`);
     }
   } catch {
     // Ignore
@@ -718,15 +878,20 @@ export function markGuestMigratedToUid(uid: string): void {
   }
 }
 
-function stripUndefinedDeep<T>(value: T): T {
+function sanitizeDeepForFirestore<T>(value: T): T {
+  if (typeof value === 'number') {
+    return (Number.isFinite(value) ? value : 0) as unknown as T;
+  }
   if (Array.isArray(value)) {
-    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => sanitizeDeepForFirestore(item)) as unknown as T;
   }
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       if (v !== undefined) {
-        out[k] = stripUndefinedDeep(v);
+        out[k] = sanitizeDeepForFirestore(v);
       }
     }
     return out as T;
@@ -748,7 +913,7 @@ export function preparePlannerStateForFirestore(rawState: PlannerState): Planner
   }
 
   const normalized: PlannerState = {
-    version: 2,
+    version: 3,
     stage: VALID_STAGES.has(clean.stage) ? clean.stage : 'app',
     profile: {
       ageGroup: clean.profile.ageGroup,
@@ -764,6 +929,7 @@ export function preparePlannerStateForFirestore(rawState: PlannerState): Planner
         typeof clean.profile.weeklyGoal === 'string'
           ? clean.profile.weeklyGoal.slice(0, 300)
           : '',
+      ...(clean.profile.workoutCoach ? { workoutCoach: clean.profile.workoutCoach } : {}),
     },
     design: {
       theme: clean.design.theme,
@@ -798,7 +964,209 @@ export function preparePlannerStateForFirestore(rawState: PlannerState): Planner
     notes: clean.notes.slice(0, 500),
     routines: clean.routines.slice(0, 100),
     checklists: clean.checklists.slice(0, 500),
+    oneThings: (clean.oneThings ?? []).slice(0, 500),
+    dailyCheckins: (clean.dailyCheckins ?? []).slice(0, 1000),
   };
 
-  return stripUndefinedDeep(normalized);
+  return sanitizeDeepForFirestore(normalized);
+}
+
+export function areWorkspacesFunctionallyEqual(
+  a: PlannerWorkspace,
+  b: PlannerWorkspace
+): boolean {
+  if (a === b) return true;
+  if (a.stage !== b.stage) return false;
+  if (Boolean(a.hasOpenedApp) !== Boolean(b.hasOpenedApp)) return false;
+  if (
+    sanitizeFirestoreDocId(a.activePlannerId) !==
+    sanitizeFirestoreDocId(b.activePlannerId)
+  ) {
+    return false;
+  }
+  if (a.planners.length !== b.planners.length) return false;
+
+  const bById = new Map(
+    b.planners.map((p, i) => [sanitizeFirestoreDocId(p.plannerId, `planner-${i + 1}`), p])
+  );
+
+  for (let i = 0; i < a.planners.length; i++) {
+    const pa = a.planners[i];
+    const pid = sanitizeFirestoreDocId(pa.plannerId, `planner-${i + 1}`);
+    const pb = bById.get(pid);
+    if (!pb) return false;
+    if (pa.name.trim().slice(0, 40) !== pb.name.trim().slice(0, 40)) return false;
+    const dataA = JSON.stringify(preparePlannerStateForFirestore(pa.data));
+    const dataB = JSON.stringify(preparePlannerStateForFirestore(pb.data));
+    if (dataA !== dataB) return false;
+  }
+  return true;
+}
+
+function mergeByIdPreservingAll<T extends { id: string }>(
+  primary: T[],
+  secondary: T[],
+  preferPrimaryOnConflict: boolean
+): T[] {
+  const byId = new Map<string, T>();
+  const orderedIds: string[] = [];
+
+  for (const item of secondary) {
+    if (!item || typeof item.id !== 'string' || !item.id) continue;
+    if (!byId.has(item.id)) orderedIds.push(item.id);
+    byId.set(item.id, item);
+  }
+
+  for (const item of primary) {
+    if (!item || typeof item.id !== 'string' || !item.id) continue;
+    if (!byId.has(item.id)) {
+      orderedIds.push(item.id);
+      byId.set(item.id, item);
+    } else if (preferPrimaryOnConflict) {
+      byId.set(item.id, item);
+    }
+  }
+
+  return orderedIds.map((id) => byId.get(id)!);
+}
+
+function mergeDateSetItems<T extends { id: string; completedDates: string[] }>(
+  primary: T[],
+  secondary: T[],
+  preferPrimaryOnConflict: boolean
+): T[] {
+  const secMap = new Map(secondary.map((item) => [item.id, item]));
+  const priMap = new Map(primary.map((item) => [item.id, item]));
+  const merged = mergeByIdPreservingAll(primary, secondary, preferPrimaryOnConflict);
+  return merged.map((item) => {
+    const p = priMap.get(item.id);
+    const s = secMap.get(item.id);
+    if (!p || !s) return item;
+    const dates = Array.from(new Set([...s.completedDates, ...p.completedDates])).sort();
+    return { ...item, completedDates: dates };
+  });
+}
+
+function mergeTimestampedByKey<T extends { updatedAt?: string }>(
+  primary: T[],
+  secondary: T[],
+  getKey: (item: T) => string
+): T[] {
+  const byKey = new Map<string, T>();
+  const orderedKeys: string[] = [];
+
+  for (const item of secondary) {
+    const k = getKey(item);
+    if (!k) continue;
+    if (!byKey.has(k)) orderedKeys.push(k);
+    byKey.set(k, item);
+  }
+
+  for (const item of primary) {
+    const k = getKey(item);
+    if (!k) continue;
+    const existing = byKey.get(k);
+    if (!existing) {
+      orderedKeys.push(k);
+      byKey.set(k, item);
+    } else {
+      const pTime = item.updatedAt ? Date.parse(item.updatedAt) : 0;
+      const eTime = existing.updatedAt ? Date.parse(existing.updatedAt) : 0;
+      if (!Number.isFinite(eTime) || pTime >= eTime) {
+        byKey.set(k, item);
+      }
+    }
+  }
+
+  return orderedKeys.map((k) => byKey.get(k)!);
+}
+
+/**
+ * Non-destructively merges local unsynced workspace with cloud workspace.
+ * - Preserves all unique planners and all unique schedules/todos/entries by ID (no duplicates).
+ * - Never drops local unsynced schedules even if cloud has a different revision.
+ */
+export function mergeWorkspacesNonDestructive(
+  localWs: PlannerWorkspace,
+  cloudWs: PlannerWorkspace
+): PlannerWorkspace {
+  const localNorm = sanitizePlannerWorkspace(localWs);
+  const cloudNorm = sanitizePlannerWorkspace(cloudWs);
+
+  const cloudById = new Map(
+    cloudNorm.planners.map((p, i) => [sanitizeFirestoreDocId(p.plannerId, `planner-${i + 1}`), p])
+  );
+  const localById = new Map(
+    localNorm.planners.map((p, i) => [sanitizeFirestoreDocId(p.plannerId, `planner-${i + 1}`), p])
+  );
+
+  const allIds: string[] = [];
+  for (const [id] of localById) {
+    if (!allIds.includes(id)) allIds.push(id);
+  }
+  for (const [id] of cloudById) {
+    if (!allIds.includes(id)) allIds.push(id);
+  }
+
+  const mergedPlanners: PlannerRecord[] = allIds.map((pid) => {
+    const lp = localById.get(pid);
+    const cp = cloudById.get(pid);
+    if (lp && !cp) return lp;
+    if (cp && !lp) return cp;
+    if (!lp || !cp) return lp ?? cp!;
+
+    const localTs = Date.parse(lp.updatedAt || '');
+    const cloudTs = Date.parse(cp.updatedAt || '');
+    const localNewer =
+      !Number.isFinite(cloudTs) || (Number.isFinite(localTs) && localTs >= cloudTs);
+
+    const ld = preparePlannerStateForFirestore(lp.data);
+    const cd = preparePlannerStateForFirestore(cp.data);
+    const baseState = localNewer ? ld : cd;
+
+    const mergedData: PlannerState = {
+      ...baseState,
+      categoryColors: localNewer
+        ? { ...cd.categoryColors, ...ld.categoryColors }
+        : { ...ld.categoryColors, ...cd.categoryColors },
+      customWidgets: mergeByIdPreservingAll(ld.customWidgets, cd.customWidgets, localNewer),
+      schedules: mergeByIdPreservingAll(ld.schedules, cd.schedules, localNewer),
+      todos: mergeByIdPreservingAll(ld.todos, cd.todos, localNewer),
+      habits: mergeDateSetItems(ld.habits, cd.habits, localNewer),
+      ddays: mergeByIdPreservingAll(ld.ddays, cd.ddays, localNewer),
+      focusEntries: mergeByIdPreservingAll(ld.focusEntries, cd.focusEntries, localNewer),
+      expenses: mergeByIdPreservingAll(ld.expenses, cd.expenses, localNewer),
+      notes: mergeTimestampedByKey(ld.notes, cd.notes, (n) => n.id),
+      routines: mergeDateSetItems(ld.routines, cd.routines, localNewer),
+      checklists: mergeByIdPreservingAll(ld.checklists, cd.checklists, localNewer),
+      oneThings: mergeTimestampedByKey(ld.oneThings ?? [], cd.oneThings ?? [], (o) => o.date),
+      dailyCheckins: mergeTimestampedByKey(
+        ld.dailyCheckins ?? [],
+        cd.dailyCheckins ?? [],
+        (c) => c.date
+      ),
+    };
+
+    return {
+      plannerId: pid,
+      name: (localNewer ? lp.name : cp.name) || lp.name || cp.name,
+      createdAt: cp.createdAt || lp.createdAt,
+      updatedAt: new Date(
+        Math.max(
+          Number.isFinite(localTs) ? localTs : 0,
+          Number.isFinite(cloudTs) ? cloudTs : 0,
+          Date.now()
+        )
+      ).toISOString(),
+      data: preparePlannerStateForFirestore(mergedData),
+    };
+  });
+
+  return sanitizePlannerWorkspace({
+    version: 3,
+    stage: localNorm.stage === 'app' || cloudNorm.stage === 'app' ? 'app' : localNorm.stage,
+    hasOpenedApp: Boolean(localNorm.hasOpenedApp || cloudNorm.hasOpenedApp),
+    activePlannerId: localNorm.activePlannerId || cloudNorm.activePlannerId,
+    planners: mergedPlanners,
+  });
 }

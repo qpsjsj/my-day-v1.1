@@ -1,8 +1,9 @@
-import React from 'react';
-import { AlertTriangle, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { AlertTriangle, CalendarRange, ChevronLeft, ChevronRight, Flag, Plus } from 'lucide-react';
 import {
   CalendarViewMode,
   CategoryColorMap,
+  DDayItem,
   LayoutStyle,
   ScheduleEvent,
   TimeFormat,
@@ -13,15 +14,21 @@ import {
   addDaysYmd,
   addMonthsYmd,
   detectScheduleConflicts,
+  formatDateRangeKorean,
+  formatDDayBadge,
   formatKoreanFullDate,
   formatKoreanMonthDay,
   formatScheduleTimeRange,
   formatTimeDisplay,
   getDayOfWeek,
+  getDDaysForDate,
+  getEffectiveEndDate,
   getMonthGridDates,
   getSchedulesForDate,
   getWeekDates,
   getWeekdayLabels,
+  isMultiDayDDay,
+  isMultiDaySchedule,
   isValidHhmm,
   parseYmd,
 } from '../utils/dateKst';
@@ -39,9 +46,25 @@ interface CalendarSectionProps {
   conflictAlertEnabled: boolean;
   schedules: ScheduleEvent[];
   todos: TodoItem[];
+  ddays?: DDayItem[];
   categoryColors: CategoryColorMap;
   onOpenNewSchedule: (date: string, startTime?: string, endTime?: string) => void;
   onEditSchedule: (event: ScheduleEvent) => void;
+}
+
+interface WeekSpanLaneItem {
+  key: string;
+  kind: 'dday' | 'schedule';
+  title: string;
+  badgeText?: string;
+  color: string;
+  startYmd: string;
+  endYmd: string;
+  startCol: number;
+  endCol: number;
+  lane: number;
+  event?: ScheduleEvent;
+  dday?: DDayItem;
 }
 
 export const CalendarSection: React.FC<CalendarSectionProps> = ({
@@ -56,6 +79,7 @@ export const CalendarSection: React.FC<CalendarSectionProps> = ({
   conflictAlertEnabled,
   schedules,
   todos,
+  ddays = [],
   categoryColors,
   onOpenNewSchedule,
   onEditSchedule,
@@ -78,8 +102,90 @@ export const CalendarSection: React.FC<CalendarSectionProps> = ({
   const monthDates = getMonthGridDates(year, month, weekStart);
   const weekDates = getWeekDates(selectedDate, weekStart);
   const selectedDayEvents = getSchedulesForDate(schedules, selectedDate);
+  const selectedDayDDays = getDDaysForDate(ddays, selectedDate);
   const selectedDayConflicts = detectScheduleConflicts(selectedDayEvents);
   const selectedDayHoliday = getKoreanHoliday(selectedDate);
+
+  // Build week-by-week lane layout for multi-day schedules and multi-day D-days so spanning bars connect continuously
+  const monthWeeksWithLanes = useMemo(() => {
+    const weeks: string[][] = [];
+    for (let w = 0; w < monthDates.length; w += 7) {
+      weeks.push(monthDates.slice(w, w + 7));
+    }
+
+    const multiDaySchedules = schedules.filter((ev) => isMultiDaySchedule(ev));
+    const multiDayDDays = ddays.filter((dd) => isMultiDayDDay(dd));
+
+    return weeks.map((weekRow) => {
+      const weekStartYmd = weekRow[0];
+      const weekEndYmd = weekRow[6];
+
+      const rawItems: Array<Omit<WeekSpanLaneItem, 'lane'>> = [];
+
+      for (const dd of multiDayDDays) {
+        const effEnd = getEffectiveEndDate(dd.targetDate, dd.endDate);
+        if (effEnd < weekStartYmd || dd.targetDate > weekEndYmd) continue;
+        const startCol = dd.targetDate <= weekStartYmd ? 0 : weekRow.indexOf(dd.targetDate);
+        const endCol = effEnd >= weekEndYmd ? 6 : weekRow.indexOf(effEnd);
+        if (startCol === -1 || endCol === -1) continue;
+        rawItems.push({
+          key: `dd-${dd.id}`,
+          kind: 'dday',
+          title: `[${dd.category}] ${dd.title}`,
+          badgeText: formatDDayBadge(dd.targetDate, todayKst, dd.endDate),
+          color: '#B5634D',
+          startYmd: dd.targetDate,
+          endYmd: effEnd,
+          startCol,
+          endCol,
+          dday: dd,
+        });
+      }
+
+      for (const ev of multiDaySchedules) {
+        const effEnd = getEffectiveEndDate(ev.date, ev.endDate);
+        if (effEnd < weekStartYmd || ev.date > weekEndYmd) continue;
+        const startCol = ev.date <= weekStartYmd ? 0 : weekRow.indexOf(ev.date);
+        const endCol = effEnd >= weekEndYmd ? 6 : weekRow.indexOf(effEnd);
+        if (startCol === -1 || endCol === -1) continue;
+        rawItems.push({
+          key: `ev-${ev.id}`,
+          kind: 'schedule',
+          title: ev.title,
+          color: categoryColors[ev.category] || 'var(--accent-primary)',
+          startYmd: ev.date,
+          endYmd: effEnd,
+          startCol,
+          endCol,
+          event: ev,
+        });
+      }
+
+      rawItems.sort((a, b) => {
+        if (a.startCol !== b.startCol) return a.startCol - b.startCol;
+        const aSpan = a.endCol - a.startCol;
+        const bSpan = b.endCol - b.startCol;
+        if (aSpan !== bSpan) return bSpan - aSpan;
+        if (a.kind !== b.kind) return a.kind === 'dday' ? -1 : 1;
+        return a.title.localeCompare(b.title);
+      });
+
+      const laneEnds: number[] = [];
+      const placed: WeekSpanLaneItem[] = [];
+      for (const item of rawItems) {
+        let assignedLane = laneEnds.findIndex((lastCol) => lastCol < item.startCol);
+        if (assignedLane === -1) {
+          assignedLane = laneEnds.length;
+          laneEnds.push(item.endCol);
+        } else {
+          laneEnds[assignedLane] = item.endCol;
+        }
+        placed.push({ ...item, lane: assignedLane });
+      }
+
+      return { weekRow, placed };
+    });
+  }, [monthDates, schedules, ddays, categoryColors, todayKst]);
 
   const headerTitle =
     viewMode === 'month'
@@ -180,142 +286,274 @@ export const CalendarSection: React.FC<CalendarSectionProps> = ({
         <div className="mt-4">
           <div className="grid grid-cols-7 text-center text-xs font-semibold text-[var(--text-muted)] pb-2">
             {weekdayLabels.map((label) => (
-              <div key={label} className="py-1">
+              <div
+                key={label}
+                className={`py-1 ${
+                  label === '일'
+                    ? 'text-red-500 dark:text-red-400'
+                    : label === '토'
+                    ? 'text-blue-500 dark:text-blue-400'
+                    : ''
+                }`}
+              >
                 {label}
               </div>
             ))}
           </div>
 
           <div className="grid grid-cols-7 border-t border-l border-[var(--border-hairline)] rounded-xl overflow-hidden">
-            {monthDates.map((ymd) => {
-              const parsed = parseYmd(ymd);
-              const isCurrentMonth = parsed.month === month;
-              const isToday = ymd === todayKst;
-              const isSelected = ymd === selectedDate;
-              const dow = getDayOfWeek(ymd);
-              const holiday = getKoreanHoliday(ymd);
-              const isRedDay = dow === 0 || Boolean(holiday);
-              const isSaturday = dow === 6 && !holiday;
-              const dayEvents = getSchedulesForDate(schedules, ymd);
-              const dayTodos = todos.filter((t) => t.dueDate === ymd && !t.completed);
-              const hasConflict =
-                conflictAlertEnabled && detectScheduleConflicts(dayEvents).length > 0;
+            {monthWeeksWithLanes.map(({ weekRow, placed }) =>
+              weekRow.map((ymd, colIdx) => {
+                const parsed = parseYmd(ymd);
+                const isCurrentMonth = parsed.month === month;
+                const isToday = ymd === todayKst;
+                const isSelected = ymd === selectedDate;
+                const dow = getDayOfWeek(ymd);
+                const holiday = getKoreanHoliday(ymd);
+                const isRedDay = dow === 0 || Boolean(holiday);
+                const isSaturday = dow === 6 && !holiday;
 
-              return (
-                <div
-                  key={ymd}
-                  onClick={() => onSelectDate(ymd)}
-                  className={`group min-h-[72px] sm:min-h-[108px] p-1 sm:p-2 border-r border-b border-[var(--border-hairline)] cursor-pointer transition-colors flex flex-col justify-between ${
-                    isSelected
-                      ? 'bg-[var(--bg-subtle)]'
-                      : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]/50'
-                  } ${!isCurrentMonth ? 'opacity-45' : ''}`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-0.5">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectDate(ymd);
-                        }}
-                        aria-label={`${formatKoreanFullDate(ymd)}${holiday ? ` (${holiday.name})` : ''} 선택`}
-                        aria-pressed={isSelected}
-                        className={`inline-flex items-center justify-center w-6 h-6 text-xs tabular-nums rounded-full cursor-pointer ${
-                          isToday
-                            ? 'font-bold'
-                            : isRedDay
-                            ? 'font-semibold text-red-600 dark:text-red-400'
-                            : isSaturday
-                            ? 'font-medium text-blue-600 dark:text-blue-400'
-                            : 'font-medium'
-                        }`}
-                        style={
-                          isToday
-                            ? {
-                                backgroundColor: 'var(--accent-primary)',
-                                color: 'var(--accent-contrast)',
-                              }
-                            : undefined
-                        }
-                      >
-                        {parsed.day}
-                      </button>
+                const dayEventsAll = getSchedulesForDate(schedules, ymd);
+                const daySingleEvents = dayEventsAll.filter((ev) => !isMultiDaySchedule(ev));
+                const daySingleDDays = getDDaysForDate(ddays, ymd).filter(
+                  (dd) => !isMultiDayDDay(dd)
+                );
+                const dayTodos = todos.filter((t) => t.dueDate === ymd && !t.completed);
+                const hasConflict =
+                  conflictAlertEnabled && detectScheduleConflicts(dayEventsAll).length > 0;
 
-                      <div className="flex items-center gap-0.5 sm:gap-1">
-                        {hasConflict && (
-                          <AlertTriangle
-                            className="w-3 h-3 text-amber-600 dark:text-amber-400"
-                            aria-label="시간 충돌"
-                          />
-                        )}
-                        {dayTodos.length > 0 && (
-                          <span
-                            className="text-[10px] tabular-nums text-[var(--text-muted)]"
-                            title={`남은 할 일 ${dayTodos.length}개`}
-                          >
-                            <span className="hidden sm:inline">할일 </span>
-                            {dayTodos.length}
-                          </span>
-                        )}
+                const maxBarLanes = layout === 'diary' ? 1 : 2;
+                const activeSpanItemsForDay = placed.filter(
+                  (item) => colIdx >= item.startCol && colIdx <= item.endCol
+                );
+                const visibleSpanItems = activeSpanItemsForDay.filter(
+                  (item) => item.lane < maxBarLanes
+                );
+                const hiddenSpanCount = activeSpanItemsForDay.length - visibleSpanItems.length;
+                const highestVisibleLane =
+                  visibleSpanItems.length > 0
+                    ? Math.max(...visibleSpanItems.map((i) => i.lane))
+                    : -1;
+
+                const remainingSlots = Math.max(
+                  0,
+                  (layout === 'diary' ? 1 : 3) - visibleSpanItems.length
+                );
+                const shownDDays = daySingleDDays.slice(0, remainingSlots);
+                const slotsAfterDDays = Math.max(0, remainingSlots - shownDDays.length);
+                const shownEvents = daySingleEvents.slice(0, slotsAfterDDays);
+                const overflowCount =
+                  hiddenSpanCount +
+                  (daySingleDDays.length - shownDDays.length) +
+                  (daySingleEvents.length - shownEvents.length);
+
+                return (
+                  <div
+                    key={ymd}
+                    onClick={() => onSelectDate(ymd)}
+                    className={`group min-h-[82px] sm:min-h-[118px] p-1 sm:p-2 border-r border-b border-[var(--border-hairline)] cursor-pointer transition-colors flex flex-col justify-between ${
+                      isSelected
+                        ? 'bg-[var(--bg-subtle)]'
+                        : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]/50'
+                    } ${!isCurrentMonth ? 'opacity-45' : ''}`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-0.5">
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             onSelectDate(ymd);
-                            onOpenNewSchedule(ymd);
                           }}
-                          aria-label={`${ymd} 일정 추가`}
-                          className={`p-0.5 rounded hover:bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-opacity cursor-pointer ${
-                            isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                          aria-label={`${formatKoreanFullDate(ymd)}${
+                            holiday ? ` (${holiday.name})` : ''
+                          } 선택`}
+                          aria-pressed={isSelected}
+                          className={`inline-flex items-center justify-center w-6 h-6 text-xs tabular-nums rounded-full cursor-pointer ${
+                            isToday
+                              ? 'font-bold'
+                              : isRedDay
+                              ? 'font-semibold text-red-600 dark:text-red-400'
+                              : isSaturday
+                              ? 'font-medium text-blue-600 dark:text-blue-400'
+                              : 'font-medium'
                           }`}
+                          style={
+                            isToday
+                              ? {
+                                  backgroundColor: 'var(--accent-primary)',
+                                  color: 'var(--accent-contrast)',
+                                }
+                              : undefined
+                          }
                         >
-                          <Plus className="w-3 h-3" />
+                          {parsed.day}
                         </button>
+
+                        <div className="flex items-center gap-0.5 sm:gap-1">
+                          {hasConflict && (
+                            <AlertTriangle
+                              className="w-3 h-3 text-amber-600 dark:text-amber-400"
+                              aria-label="시간 충돌"
+                            />
+                          )}
+                          {dayTodos.length > 0 && (
+                            <span
+                              className="text-[10px] tabular-nums text-[var(--text-muted)]"
+                              title={`남은 할 일 ${dayTodos.length}개`}
+                            >
+                              <span className="hidden sm:inline">할일 </span>
+                              {dayTodos.length}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectDate(ymd);
+                              onOpenNewSchedule(ymd);
+                            }}
+                            aria-label={`${ymd} 일정 추가`}
+                            className={`p-0.5 rounded hover:bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-opacity cursor-pointer ${
+                              isSelected
+                                ? 'opacity-100'
+                                : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                            }`}
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
                       </div>
+
+                      {holiday && (
+                        <p
+                          className="mt-0.5 px-0.5 text-[10px] font-medium text-red-600 dark:text-red-400 truncate"
+                          title={holiday.name}
+                        >
+                          {holiday.name}
+                        </p>
+                      )}
                     </div>
 
-                    {holiday && (
-                      <p
-                        className="mt-0.5 px-0.5 text-[10px] font-medium text-red-600 dark:text-red-400 truncate"
-                        title={holiday.name}
-                      >
-                        {holiday.name}
-                      </p>
-                    )}
-                  </div>
+                    <div className="mt-1 space-y-1">
+                      {/* Multi-day continuous spanning bars */}
+                      {highestVisibleLane >= 0 &&
+                        Array.from({ length: highestVisibleLane + 1 }, (_, laneIdx) => {
+                          const item = visibleSpanItems.find((i) => i.lane === laneIdx);
+                          if (!item) {
+                            return <div key={`spacer-${laneIdx}`} className="h-[20px]" aria-hidden="true" />;
+                          }
+                          const isStartOfRange = ymd === item.startYmd;
+                          const isVisualLeftStart = isStartOfRange || colIdx === item.startCol;
+                          const isVisualRightEnd = ymd === item.endYmd || colIdx === item.endCol;
+                          const continuesLeft = ymd > item.startYmd && colIdx > 0;
+                          const continuesRight = ymd < item.endYmd && colIdx < 6;
 
-                  <div className="mt-1 space-y-1 overflow-hidden">
-                    {dayEvents.slice(0, layout === 'diary' ? 1 : 2).map((ev) => {
-                      const catColor = categoryColors[ev.category] || 'var(--accent-primary)';
-                      return (
+                          return (
+                            <button
+                              key={`${item.key}-${ymd}`}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectDate(ymd);
+                                if (item.event) {
+                                  onEditSchedule(item.event);
+                                }
+                              }}
+                              title={`${item.title} (${formatDateRangeKorean(item.startYmd, item.endYmd)})`}
+                              className={`h-[20px] flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold truncate cursor-pointer transition-opacity hover:opacity-90 ${
+                                continuesLeft
+                                  ? '-ml-1 sm:-ml-2 pl-1.5 sm:pl-2 rounded-l-none'
+                                  : 'rounded-l pl-1.5'
+                              } ${
+                                continuesRight
+                                  ? '-mr-1 sm:-mr-2 pr-1.5 sm:pr-2 rounded-r-none'
+                                  : 'rounded-r pr-1.5'
+                              } ${isVisualLeftStart && !continuesLeft ? 'border-l-[3px]' : ''}`}
+                              style={{
+                                width:
+                                  continuesLeft && continuesRight
+                                    ? 'calc(100% + 16px)'
+                                    : continuesLeft || continuesRight
+                                    ? 'calc(100% + 8px)'
+                                    : '100%',
+                                backgroundColor:
+                                  item.kind === 'dday'
+                                    ? 'rgba(181, 99, 77, 0.18)'
+                                    : 'var(--accent-soft)',
+                                borderLeftColor:
+                                  isVisualLeftStart && !continuesLeft ? item.color : undefined,
+                                color: 'var(--text-primary)',
+                              }}
+                            >
+                              {isVisualLeftStart ? (
+                                <>
+                                  {item.kind === 'dday' && (
+                                    <Flag className="w-2.5 h-2.5 shrink-0 text-amber-700 dark:text-amber-300" />
+                                  )}
+                                  <span className="truncate">{item.title}</span>
+                                </>
+                              ) : (
+                                <span className="sr-only">
+                                  {item.title} ({isVisualRightEnd ? '종료일' : '진행중'})
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+
+                      {/* Single-day D-day items */}
+                      {shownDDays.map((dd) => (
                         <button
-                          key={`${ev.id}-${ymd}`}
+                          key={`dd-chip-${dd.id}-${ymd}`}
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             onSelectDate(ymd);
-                            onEditSchedule(ev);
                           }}
-                          className="w-full text-left px-1.5 py-0.5 rounded text-[11px] truncate flex items-center gap-1.5 bg-[var(--bg-canvas)] hover:opacity-85 cursor-pointer"
+                          title={`${dd.category} · ${dd.title}`}
+                          className="w-full text-left px-1.5 py-0.5 rounded text-[10px] sm:text-[11px] truncate flex items-center gap-1 bg-amber-500/15 border border-amber-500/30 text-amber-900 dark:text-amber-200 hover:opacity-85 cursor-pointer"
                         >
-                          <span
-                            className="w-1.5 h-1.5 rounded-full shrink-0"
-                            style={{ backgroundColor: catColor }}
-                          />
-                          <span className="truncate font-medium">{ev.title}</span>
+                          <Flag className="w-2.5 h-2.5 shrink-0" />
+                          <span className="truncate font-semibold">
+                            [{dd.category}] {dd.title}
+                          </span>
                         </button>
-                      );
-                    })}
-                    {dayEvents.length > (layout === 'diary' ? 1 : 2) && (
-                      <p className="text-[10px] text-[var(--text-muted)] px-1 tabular-nums">
-                        +{dayEvents.length - (layout === 'diary' ? 1 : 2)}개 더보기
-                      </p>
-                    )}
+                      ))}
+
+                      {/* Single-day / recurring schedules */}
+                      {shownEvents.map((ev) => {
+                        const catColor = categoryColors[ev.category] || 'var(--accent-primary)';
+                        return (
+                          <button
+                            key={`${ev.id}-${ymd}`}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectDate(ymd);
+                              onEditSchedule(ev);
+                            }}
+                            className="w-full text-left px-1.5 py-0.5 rounded text-[11px] truncate flex items-center gap-1.5 bg-[var(--bg-canvas)] hover:opacity-85 cursor-pointer"
+                          >
+                            <span
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                              style={{ backgroundColor: catColor }}
+                            />
+                            <span className="truncate font-medium">{ev.title}</span>
+                          </button>
+                        );
+                      })}
+
+                      {overflowCount > 0 && (
+                        <p className="text-[10px] text-[var(--text-muted)] px-1 tabular-nums">
+                          +{overflowCount}개 더보기
+                        </p>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </div>
       )}
@@ -330,6 +568,7 @@ export const CalendarSection: React.FC<CalendarSectionProps> = ({
             const holiday = getKoreanHoliday(ymd);
             const isRedDay = dow === 0 || Boolean(holiday);
             const dayEvents = getSchedulesForDate(schedules, ymd);
+            const dayDDays = getDDaysForDate(ddays, ymd);
             const hasConflict =
               conflictAlertEnabled && detectScheduleConflicts(dayEvents).length > 0;
 
@@ -364,7 +603,7 @@ export const CalendarSection: React.FC<CalendarSectionProps> = ({
                     </button>
                     <div className="flex items-center gap-1">
                       {hasConflict && (
-                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                       )}
                       <button
                         type="button"
@@ -391,25 +630,48 @@ export const CalendarSection: React.FC<CalendarSectionProps> = ({
                 </div>
 
                 <div className="space-y-1.5 flex-1">
-                  {dayEvents.length === 0 ? (
+                  {dayDDays.map((dd) => (
+                    <div
+                      key={`wk-dd-${dd.id}-${ymd}`}
+                      className="p-2 rounded-lg bg-amber-500/12 border border-amber-500/30 text-amber-900 dark:text-amber-200"
+                    >
+                      <div className="flex items-center justify-between gap-1 text-[10px] font-semibold">
+                        <span className="inline-flex items-center gap-1">
+                          <Flag className="w-2.5 h-2.5 shrink-0" />
+                          <span>{dd.category}</span>
+                        </span>
+                        <span className="tabular-nums">
+                          {formatDDayBadge(dd.targetDate, todayKst, dd.endDate)}
+                        </span>
+                      </div>
+                      <p className="text-xs font-bold truncate mt-0.5">{dd.title}</p>
+                    </div>
+                  ))}
+
+                  {dayEvents.length === 0 && dayDDays.length === 0 ? (
                     <p className="text-xs text-[var(--text-muted)]">일정 없음</p>
                   ) : (
-                    dayEvents.map((ev) => (
-                      <button
-                        key={`${ev.id}-${ymd}`}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onEditSchedule(ev);
-                        }}
-                        className="w-full text-left p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] cursor-pointer"
-                      >
-                        <p className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                          {formatTimeDisplay(ev.startTime, timeFormat)}
-                        </p>
-                        <p className="text-xs font-semibold truncate mt-0.5">{ev.title}</p>
-                      </button>
-                    ))
+                    dayEvents.map((ev) => {
+                      const multiDay = isMultiDaySchedule(ev);
+                      return (
+                        <button
+                          key={`${ev.id}-${ymd}`}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEditSchedule(ev);
+                          }}
+                          className="w-full text-left p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] cursor-pointer"
+                        >
+                          <p className="text-[11px] text-[var(--text-muted)] tabular-nums truncate">
+                            {multiDay
+                              ? formatDateRangeKorean(ev.date, ev.endDate)
+                              : formatTimeDisplay(ev.startTime, timeFormat)}
+                          </p>
+                          <p className="text-xs font-semibold truncate mt-0.5">{ev.title}</p>
+                        </button>
+                      );
+                    })
                   )}
                 </div>
               </div>
@@ -426,12 +688,43 @@ export const CalendarSection: React.FC<CalendarSectionProps> = ({
               공휴일 · {selectedDayHoliday.name}
             </p>
           )}
+
+          {selectedDayDDays.length > 0 && (
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1.5">
+              <p className="text-xs font-bold text-amber-800 dark:text-amber-300 inline-flex items-center gap-1.5">
+                <Flag className="w-3.5 h-3.5" />
+                <span>시험 및 기념일 ({selectedDayDDays.length})</span>
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {selectedDayDDays.map((dd) => (
+                  <div
+                    key={dd.id}
+                    className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-amber-500/30 text-xs flex items-center gap-2"
+                  >
+                    <span className="font-semibold text-amber-700 dark:text-amber-300">
+                      [{dd.category}]
+                    </span>
+                    <span className="font-semibold">{dd.title}</span>
+                    {isMultiDayDDay(dd) && (
+                      <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                        ({formatDateRangeKorean(dd.targetDate, dd.endDate)})
+                      </span>
+                    )}
+                    <span className="text-[11px] font-bold text-[var(--accent-primary)] tabular-nums">
+                      {formatDDayBadge(dd.targetDate, todayKst, dd.endDate)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {layout === 'timetable' ? (
             <div className="border border-[var(--border-hairline)] rounded-xl divide-y divide-[var(--border-hairline)]">
               {selectedDayEvents.some((ev) => !isValidHhmm(ev.startTime)) && (
                 <div className="flex items-stretch min-h-[46px]">
                   <div className="w-24 shrink-0 px-3 py-2 text-xs text-[var(--text-muted)] border-r border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
-                    시간 미정
+                    종일 / 시간 미정
                   </div>
                   <div className="flex-1 p-1.5 flex flex-wrap gap-2 items-center">
                     {selectedDayEvents
@@ -443,7 +736,10 @@ export const CalendarSection: React.FC<CalendarSectionProps> = ({
                           onClick={() => onEditSchedule(ev)}
                           className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--accent-primary)] cursor-pointer text-left"
                         >
-                          {ev.title} (시간 미정)
+                          {ev.title}
+                          {isMultiDaySchedule(ev)
+                            ? ` (${formatDateRangeKorean(ev.date, ev.endDate)})`
+                            : ' (시간 미정)'}
                         </button>
                       ))}
                   </div>
@@ -586,6 +882,15 @@ export const CalendarSection: React.FC<CalendarSectionProps> = ({
                         }}
                       />
                       <span>{ev.category}</span>
+                      {isMultiDaySchedule(ev) && (
+                        <>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1 text-[var(--accent-primary)] font-semibold tabular-nums">
+                            <CalendarRange className="w-3 h-3" />
+                            <span>{formatDateRangeKorean(ev.date, ev.endDate)}</span>
+                          </span>
+                        </>
+                      )}
                       <span>·</span>
                       <span className="tabular-nums">
                         {formatScheduleTimeRange(ev.startTime, ev.endTime, timeFormat)}

@@ -39,7 +39,7 @@ export class ErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
-    console.error('MY DAY ErrorBoundary:', error.message, info.componentStack);
+    console.error('HARUON ErrorBoundary:', error.message, info.componentStack);
   }
 
   render() {

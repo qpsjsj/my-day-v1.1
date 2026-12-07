@@ -22,6 +22,8 @@ export enum OperationType {
 
 export interface FirestoreErrorInfo {
   error: string;
+  code?: string;
+  reason?: string;
   operationType: OperationType;
   path: string | null;
   authInfo: {
@@ -32,9 +34,73 @@ export interface FirestoreErrorInfo {
     tenantId?: string | null;
     providerInfo?: {
       providerId?: string | null;
-      email?: string | null;
     }[];
   };
+}
+
+export function getFirestoreErrorCode(err: unknown): string {
+  if (!err) return '';
+  if (typeof err === 'object' && err !== null) {
+    const rawCode = (err as { code?: unknown }).code;
+    if (typeof rawCode === 'string' && rawCode.trim()) {
+      return rawCode.replace(/^firestore\//, '').trim().toLowerCase();
+    }
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  // Check JSON payload if wrapped by handleFirestoreError
+  try {
+    if (msg.startsWith('{')) {
+      const parsed = JSON.parse(msg) as { code?: string; error?: string };
+      if (typeof parsed.code === 'string' && parsed.code) {
+        return parsed.code.replace(/^firestore\//, '').trim().toLowerCase();
+      }
+    }
+  } catch {
+    // Fallback to string matching
+  }
+  const lower = msg.toLowerCase();
+  if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
+    return 'permission-denied';
+  }
+  if (lower.includes('unauthenticated')) return 'unauthenticated';
+  if (lower.includes('the client is offline') || lower.includes('unavailable')) return 'unavailable';
+  if (lower.includes('deadline-exceeded') || lower.includes('timeout')) return 'deadline-exceeded';
+  if (lower.includes('not-found') || lower.includes('no document to update')) return 'not-found';
+  if (lower.includes('already-exists')) return 'already-exists';
+  if (lower.includes('resource-exhausted') || lower.includes('quota')) return 'resource-exhausted';
+  if (lower.includes('invalid-argument')) return 'invalid-argument';
+  if (lower.includes('aborted')) return 'aborted';
+  if (lower.includes('failed-precondition')) return 'failed-precondition';
+  return '';
+}
+
+function classifyErrorReason(code: string, message: string): string {
+  switch (code) {
+    case 'permission-denied':
+      return 'Firestore 보안 규칙 또는 이메일 인증 상태에 의해 쓰기 권한이 거부되었습니다.';
+    case 'unauthenticated':
+      return '인증 세션이 만료되었거나 로그인 상태가 유효하지 않습니다.';
+    case 'unavailable':
+      return '네트워크 연결이 끊어졌거나 Firestore 서버에 일시적으로 연결할 수 없습니다.';
+    case 'deadline-exceeded':
+      return '서버 응답 시간이 초과되었습니다.';
+    case 'not-found':
+      return '대상 클라우드 문서를 찾지 못해 동기화 복구가 필요합니다.';
+    case 'already-exists':
+      return '문서가 이미 존재하여 덮어쓰기 충돌이 발생했습니다.';
+    case 'resource-exhausted':
+      return '요청 한도 또는 문서 크기 제한에 도달했습니다.';
+    case 'invalid-argument':
+      return '저장 데이터 형식이 Firestore 제약 조건과 일치하지 않습니다.';
+    case 'aborted':
+      return '동시 쓰기 충돌로 요청이 중단되었습니다.';
+    case 'failed-precondition':
+      return '클라우드 동기화 사전 조건이 충족되지 않았습니다.';
+    default:
+      return message.includes('network')
+        ? '네트워크 연결 상태가 불안정합니다.'
+        : '알 수 없는 클라우드 동기화 오류가 발생했습니다.';
+  }
 }
 
 export function handleFirestoreError(
@@ -42,25 +108,52 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  const code = getFirestoreErrorCode(error) || 'unknown';
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const reason = classifyErrorReason(code, rawMessage);
+  const providerIds =
+    auth.currentUser?.providerData?.map((provider) => ({
+      providerId: provider.providerId,
+    })) || [];
+
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: rawMessage,
+    code,
+    reason,
     authInfo: {
       userId: auth.currentUser?.uid ?? null,
-      email: auth.currentUser?.email ?? null,
+      // PII(email) never logged to console
+      email: auth.currentUser?.email ? '[redacted]' : null,
       emailVerified: auth.currentUser?.emailVerified ?? null,
       isAnonymous: auth.currentUser?.isAnonymous ?? null,
       tenantId: auth.currentUser?.tenantId ?? null,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
+      providerInfo: providerIds,
     },
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+
+  console.error(
+    '[HARUON CloudSync Error]',
+    JSON.stringify({
+      code,
+      reason,
+      operationType,
+      path,
+      signedIn: Boolean(auth.currentUser),
+      userId: auth.currentUser?.uid ?? null,
+      emailVerified: auth.currentUser?.emailVerified ?? null,
+      providers: providerIds.map((p) => p.providerId).filter(Boolean),
+    })
+  );
+
+  const wrapped = new Error(JSON.stringify(errInfo)) as Error & {
+    code?: string;
+    reason?: string;
+  };
+  wrapped.code = code;
+  wrapped.reason = reason;
+  throw wrapped;
 }
 
 async function testConnection() {
@@ -68,7 +161,7 @@ async function testConnection() {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+      console.error('[HARUON CloudSync] Firestore client is offline. Check network/config.');
     }
   }
 }
@@ -79,6 +172,8 @@ if (typeof window !== 'undefined') {
 
 export function isPermissionDeniedError(err: unknown): boolean {
   if (!err) return false;
+  const code = getFirestoreErrorCode(err);
+  if (code === 'permission-denied') return true;
   const msg = err instanceof Error ? err.message : String(err);
   return (
     msg.includes('permission-denied') ||
@@ -89,16 +184,118 @@ export function isPermissionDeniedError(err: unknown): boolean {
 
 export function isNetworkOrOfflineError(err: unknown): boolean {
   if (!err) return false;
-  const code = (err as { code?: string }).code ?? '';
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return true;
+  }
+  const code = getFirestoreErrorCode(err);
+  if (
+    code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
+    code === 'failed-precondition' ||
+    code === 'aborted'
+  ) {
+    return true;
+  }
   const msg = err instanceof Error ? err.message : String(err);
   return (
-    code === 'unavailable' ||
-    code === 'failed-precondition' ||
     msg.includes('unavailable') ||
     msg.includes('network') ||
     msg.includes('the client is offline') ||
     msg.includes('Failed to get document because the client is offline')
   );
+}
+
+export function isRetryableCloudError(err: unknown): boolean {
+  if (!err) return false;
+  if (isNetworkOrOfflineError(err)) return true;
+  const code = getFirestoreErrorCode(err);
+  return (
+    code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
+    code === 'aborted' ||
+    code === 'internal' ||
+    code === 'unknown' ||
+    code === 'resource-exhausted'
+  );
+}
+
+export function getCloudSaveErrorFeedback(
+  err: unknown,
+  emailVerified: boolean
+): {
+  code: string;
+  retryable: boolean;
+  needsVerification: boolean;
+  message: string;
+} {
+  const code = getFirestoreErrorCode(err) || 'unknown';
+
+  if (!emailVerified && isPermissionDeniedError(err)) {
+    return {
+      code,
+      retryable: false,
+      needsVerification: true,
+      message: '이메일 인증을 완료해야 클라우드에 저장됩니다. 작성 내용은 이 기기에 임시 보관 중입니다.',
+    };
+  }
+
+  if (isNetworkOrOfflineError(err)) {
+    return {
+      code,
+      retryable: true,
+      needsVerification: false,
+      message:
+        '네트워크 연결이 불안정하거나 오프라인 상태입니다. 변경 사항은 이 기기에 임시 보관되며 연결이 복구되면 자동으로 다시 저장합니다.',
+    };
+  }
+
+  if (code === 'unauthenticated') {
+    return {
+      code,
+      retryable: false,
+      needsVerification: false,
+      message:
+        '로그인 세션이 만료되어 클라우드 저장이 보류되었습니다. 다시 로그인하면 기기에 보관된 내용이 안전하게 저장됩니다.',
+    };
+  }
+
+  if (code === 'permission-denied') {
+    return {
+      code,
+      retryable: true,
+      needsVerification: false,
+      message:
+        '계정 권한 확인에 실패해 기기에 임시 보관 중입니다. 잠시 후 자동으로 다시 동기화됩니다.',
+    };
+  }
+
+  if (code === 'resource-exhausted') {
+    return {
+      code,
+      retryable: true,
+      needsVerification: false,
+      message:
+        '일시적으로 클라우드 요청 한도에 도달했습니다. 데이터는 기기에 임시 보관되며 잠시 후 자동 재시도합니다.',
+    };
+  }
+
+  if (code === 'invalid-argument') {
+    return {
+      code,
+      retryable: false,
+      needsVerification: false,
+      message:
+        '일부 입력 데이터가 클라우드 저장 제한을 초과했습니다. 변경 내용은 기기에 임시 보관 중이며 설정에서 JSON 백업을 권장합니다.',
+    };
+  }
+
+  return {
+    code,
+    retryable: true,
+    needsVerification: false,
+    message:
+      '클라우드 저장 중 일시적인 오류가 발생했습니다. 최신 내용은 이 기기에 임시 보관되며 자동으로 재시도합니다.',
+  };
 }
 
 export function getKoreanAuthErrorMessage(err: unknown): {

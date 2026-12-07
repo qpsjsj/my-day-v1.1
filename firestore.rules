@@ -115,7 +115,9 @@ service cloud.firestore {
           'expenses',
           'notes',
           'routines',
-          'checklists'
+          'checklists',
+          'oneThings',
+          'dailyCheckins'
         ])
         && d.version is int
         && d.version >= 1
@@ -137,7 +139,7 @@ service cloud.firestore {
         && d.design.accent is string
         && d.design.accent in ['sage', 'lavender', 'charcoal', 'ocean', 'coral', 'forest']
         && d.design.font is string
-        && d.design.font in ['sans', 'rounded', 'serif', 'mono']
+        && d.design.font in ['sans', 'rounded', 'serif', 'mono', 'handwriting', 'essay', 'retro']
         && d.design.defaultView is string
         && d.design.defaultView in ['month', 'week', 'day']
         && d.design.layout is string
@@ -188,7 +190,9 @@ service cloud.firestore {
         && (d.routines.size() == 0 || d.routines[0] is map)
         && d.checklists is list
         && d.checklists.size() <= 500
-        && (d.checklists.size() == 0 || d.checklists[0] is map);
+        && (d.checklists.size() == 0 || d.checklists[0] is map)
+        && (!('oneThings' in d.keys()) || (d.oneThings is list && d.oneThings.size() <= 500 && (d.oneThings.size() == 0 || d.oneThings[0] is map)))
+        && (!('dailyCheckins' in d.keys()) || (d.dailyCheckins is list && d.dailyCheckins.size() <= 1000 && (d.dailyCheckins.size() == 0 || d.dailyCheckins[0] is map)));
     }
 
     // Entity blueprint validation: UserPlanner

@@ -5,7 +5,9 @@ import {
   FolderPlus,
   Pencil,
   RotateCcw,
+  Save,
   Trash2,
+  Undo2,
   Upload,
   X,
 } from 'lucide-react';
@@ -14,8 +16,8 @@ import { CloudSaveStatus, SaveStatusIndicator } from './AccountControls';
 import {
   AccentId,
   CalendarViewMode,
+  CategoryColorMap,
   DesignSettings,
-  FontChoice,
   LayoutStyle,
   NotificationSettings,
   PlannerRecord,
@@ -23,9 +25,11 @@ import {
   PlannerWorkspace,
   ThemeId,
   UserProfile,
+  WidgetPlacement,
 } from '../types/planner';
 import {
   ACCENT_OPTIONS,
+  FONT_OPTIONS,
   THEME_OPTIONS,
 } from '../utils/sampleData';
 import { isValidHhmm } from '../utils/dateKst';
@@ -35,7 +39,16 @@ import { WidgetOrderManager } from './WidgetOrderManager';
 interface SettingsViewProps {
   workspace: PlannerWorkspace;
   state: PlannerState;
+  draftDesign: DesignSettings;
+  draftWidgets: WidgetPlacement[];
+  draftCategoryColors: CategoryColorMap;
+  hasUnsavedCustomization: boolean;
+  justSavedNotice: string | null;
   onUpdateDesign: (patch: Partial<DesignSettings>) => void;
+  onUpdateCategoryColor: (category: string, color: string) => void;
+  onApplyCustomization: () => void;
+  onCancelCustomization: () => void;
+  onResetCustomization: () => void;
   onUpdateProfile: (patch: Partial<UserProfile>) => void;
   onUpdateNotifications: (patch: Partial<NotificationSettings>) => void;
   onToggleWidgetVisible: (id: string) => void;
@@ -58,16 +71,34 @@ interface SettingsViewProps {
   lastSavedAt?: string | null;
   saveErrorMsg?: string | null;
   guestDraftAvailable?: boolean;
-  onManualSave?: () => void;
   onRetrySave?: () => void;
   onOpenAuth?: (mode: 'login' | 'signup', reason?: string) => void;
   onImportGuestDraft?: () => void;
 }
 
+const PRESET_CATEGORY_SWATCHES = [
+  '#4F7760',
+  '#3B6E8C',
+  '#B5634D',
+  '#6E5FA8',
+  '#8A6D3B',
+  '#2E5A44',
+  '#475569',
+];
+
 export const SettingsView: React.FC<SettingsViewProps> = ({
   workspace,
   state,
+  draftDesign,
+  draftWidgets,
+  draftCategoryColors,
+  hasUnsavedCustomization,
+  justSavedNotice,
   onUpdateDesign,
+  onUpdateCategoryColor,
+  onApplyCustomization,
+  onCancelCustomization,
+  onResetCustomization,
   onUpdateProfile,
   onUpdateNotifications,
   onToggleWidgetVisible,
@@ -86,7 +117,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   lastSavedAt = null,
   saveErrorMsg = null,
   guestDraftAvailable = false,
-  onManualSave,
   onRetrySave,
   onOpenAuth,
   onImportGuestDraft,
@@ -94,6 +124,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const activePlanner: PlannerRecord | undefined = workspace.planners.find(
     (p) => p.plannerId === workspace.activePlannerId
   );
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [editingPlannerId, setEditingPlannerId] = useState<string | null>(null);
   const [editingPlannerName, setEditingPlannerName] = useState('');
@@ -109,6 +140,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   useEffect(() => {
     setPlannerNameDraft(activePlanner?.name || '');
     setConfirmDeleteId(null);
+    setConfirmResetOpen(false);
     setEditingPlannerId(null);
     setPlannerError('');
   }, [workspace.activePlannerId, activePlanner?.name]);
@@ -133,12 +165,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `myday-planner-backup.json`;
+    a.download = `haruon-planner-backup.json`;
     a.click();
     URL.revokeObjectURL(url);
     setBackupMessage({
       type: 'success',
-      text: '백업 파일(myday-planner-backup.json)을 내려받았습니다.',
+      text: '백업 파일(haruon-planner-backup.json)을 내려받았습니다.',
     });
   };
 
@@ -182,38 +214,133 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const activeTheme =
-    THEME_OPTIONS.find((t) => t.id === state.design.theme) ?? THEME_OPTIONS[0];
+    THEME_OPTIONS.find((t) => t.id === draftDesign.theme) ?? THEME_OPTIONS[0];
   const activeAccent =
-    ACCENT_OPTIONS.find((a) => a.id === state.design.accent) ?? ACCENT_OPTIONS[0];
+    ACCENT_OPTIONS.find((a) => a.id === draftDesign.accent) ?? ACCENT_OPTIONS[0];
+  const activeFont =
+    FONT_OPTIONS.find((f) => f.id === draftDesign.font) ?? FONT_OPTIONS[0];
+  const categoryKeys = Object.keys(draftCategoryColors);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold tracking-tight">플래너 커스터마이징</h2>
+          <h2 className="text-xl font-bold tracking-tight">HARUON.하루온 커스터마이징</h2>
           <p className="text-sm text-[var(--text-secondary)] mt-0.5">
-            변경 사항은 즉시 화면에 반영되며 브라우저에 자동 저장됩니다.
+            테마·색상·글꼴·위젯 구성을 실시간으로 미리보고 저장하거나, 언제든 이전 상태·초기값으로 되돌릴 수 있습니다.
           </p>
         </div>
 
-        {/* Immediate Live Preview Pill Summary */}
         <div className="planner-surface rounded-xl px-4 py-2.5 flex items-center gap-3 text-xs">
           <span
             className="w-3.5 h-3.5 rounded-full shrink-0"
-            style={{ backgroundColor: activeAccent.primary }}
+            style={{
+              backgroundColor: activeTheme.isDark
+                ? activeAccent.darkPrimary
+                : activeAccent.primary,
+            }}
           />
           <span className="font-semibold">
             {activeTheme.label} · {activeAccent.label}
           </span>
           <span className="text-[var(--text-muted)]">·</span>
-          <span className="text-[var(--text-secondary)]">
-            {state.design.layout === 'simple'
-              ? '심플형'
-              : state.design.layout === 'diary'
-              ? '다이어리형'
-              : '시간표형'}
+          <span className={`text-[var(--text-secondary)] ${activeFont.className}`}>
+            {activeFont.label}
           </span>
         </div>
+      </div>
+
+      {/* Live Preview Action Bar (Apply / Cancel / Safe Reset) */}
+      <div
+        className={`sticky top-14 lg:top-4 z-20 planner-surface rounded-2xl p-4 border transition-colors ${
+          hasUnsavedCustomization
+            ? 'border-[var(--accent-primary)]'
+            : 'border-[var(--border-hairline)]'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+              {hasUnsavedCustomization
+                ? '실시간 미리보기 적용 중 (아직 저장되지 않은 변경사항이 있습니다)'
+                : justSavedNotice || '현재 저장된 커스터마이징 설정이 적용되어 있습니다'}
+            </p>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              {hasUnsavedCustomization
+                ? '‘적용 및 저장’을 누르면 영구 반영되며, ‘변경 취소’ 시 저장된 기존 설정으로 복원됩니다.'
+                : '옵션을 변경하면 새로고침 없이 전체 화면에 즉시 미리보기가 반영됩니다.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={!hasUnsavedCustomization}
+              onClick={onCancelCustomization}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-[var(--border-hairline)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)] disabled:opacity-40 cursor-pointer"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              <span>변경 취소</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!hasUnsavedCustomization}
+              onClick={onApplyCustomization}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold disabled:opacity-45 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--accent-primary)',
+                color: 'var(--accent-contrast)',
+              }}
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>적용 및 저장</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setConfirmResetOpen((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border border-[var(--border-hairline)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>초기화</span>
+            </button>
+          </div>
+        </div>
+
+        {confirmResetOpen && (
+          <div className="mt-3 pt-3 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              디자인(테마·강조색·글꼴·레이아웃·카테고리 색상) 및 기본 위젯 배치만 초기값으로 되돌립니다.
+              <strong className="text-[var(--text-primary)]">
+                {' '}일정, 할 일, 습관, D-day, 집중·회고 기록과 직접 만든 위젯은 삭제되지 않습니다.
+              </strong>
+            </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  onResetCustomization();
+                  setConfirmResetOpen(false);
+                }}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--accent-primary)',
+                  color: 'var(--accent-contrast)',
+                }}
+              >
+                커스터마이징 초기화 확인
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmResetOpen(false)}
+                className="px-3 py-1.5 rounded-lg text-xs border border-[var(--border-hairline)] bg-[var(--bg-canvas)] cursor-pointer"
+              >
+                취소
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -228,7 +355,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {THEME_OPTIONS.map((t) => {
-                  const selected = state.design.theme === t.id;
+                  const selected = draftDesign.theme === t.id;
                   return (
                     <button
                       key={t.id}
@@ -242,7 +369,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     >
                       <div className="flex items-center gap-2">
                         <span
-                          className="w-4 h-4 rounded border border-black/15 shrink-0"
+                          className="w-4 h-4 rounded border border-[var(--border-hairline)] shrink-0"
                           style={{ backgroundColor: t.swatchBg }}
                         />
                         <span className="text-xs font-semibold truncate">{t.label}</span>
@@ -259,7 +386,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </label>
               <div className="flex flex-wrap gap-2">
                 {ACCENT_OPTIONS.map((a) => {
-                  const selected = state.design.accent === a.id;
+                  const selected = draftDesign.accent === a.id;
+                  const swatchColor = activeTheme.isDark ? a.darkPrimary : a.primary;
                   return (
                     <button
                       key={a.id}
@@ -272,8 +400,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       }`}
                     >
                       <span
-                        className="w-3.5 h-3.5 rounded-full"
-                        style={{ backgroundColor: a.primary }}
+                        className="w-3.5 h-3.5 rounded-full shrink-0"
+                        style={{ backgroundColor: swatchColor }}
                       />
                       <span>{a.label}</span>
                     </button>
@@ -283,31 +411,99 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-2">
-                글꼴
-              </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {(
-                  [
-                    { id: 'sans', label: '깔끔한 고딕' },
-                    { id: 'rounded', label: '부드러운 둥근체' },
-                    { id: 'serif', label: '차분한 명조체' },
-                    { id: 'mono', label: '정갈한 모노체' },
-                  ] as Array<{ id: FontChoice; label: string }>
-                ).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => onUpdateDesign({ font: f.id })}
-                    className={`py-2 px-3 rounded-xl border text-xs cursor-pointer ${
-                      state.design.font === f.id
-                        ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] font-semibold'
-                        : 'border-[var(--border-hairline)]'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  글꼴 선택 (상업·개인 무료 OFL 한글 지원 서체)
+                </label>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  선택 즉시 전체 화면에 반영
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {FONT_OPTIONS.map((f) => {
+                  const selected = draftDesign.font === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => onUpdateDesign({ font: f.id })}
+                      className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                        selected
+                          ? 'ring-2 ring-[var(--accent-primary)] border-transparent bg-[var(--bg-canvas)]'
+                          : 'border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[var(--text-primary)]">
+                          {f.label}
+                        </span>
+                        {selected && (
+                          <Check className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                        )}
+                      </div>
+                      <p className={`text-sm font-medium mt-1.5 ${f.className}`}>
+                        {f.sample}
+                      </p>
+                      <p className="text-[11px] text-[var(--text-muted)] mt-1 truncate">
+                        {f.description}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Category Colors */}
+            <div className="pt-4 border-t border-[var(--border-hairline)] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  일정 카테고리 색상
+                </label>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  달력과 일정 카드에 반영
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {categoryKeys.map((cat) => {
+                  const currentColor = draftCategoryColors[cat] || '#52735F';
+                  return (
+                    <div
+                      key={cat}
+                      className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-3.5 h-3.5 rounded-full shrink-0"
+                          style={{ backgroundColor: currentColor }}
+                        />
+                        <span className="text-xs font-semibold truncate">{cat}</span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {PRESET_CATEGORY_SWATCHES.slice(0, 5).map((swatch) => (
+                          <button
+                            key={`${cat}-${swatch}`}
+                            type="button"
+                            onClick={() => onUpdateCategoryColor(cat, swatch)}
+                            aria-label={`${cat} 색상을 ${swatch}로 변경`}
+                            className={`w-4 h-4 rounded-full cursor-pointer border ${
+                              currentColor.toLowerCase() === swatch.toLowerCase()
+                                ? 'ring-2 ring-[var(--text-primary)] border-transparent'
+                                : 'border-[var(--border-hairline)]'
+                            }`}
+                            style={{ backgroundColor: swatch }}
+                          />
+                        ))}
+                        <input
+                          type="color"
+                          value={currentColor}
+                          onChange={(e) => onUpdateCategoryColor(cat, e.target.value)}
+                          aria-label={`${cat} 사용자 지정 색상`}
+                          className="w-5 h-5 rounded border border-[var(--border-hairline)] bg-transparent cursor-pointer p-0"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </section>
@@ -333,7 +529,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       type="button"
                       onClick={() => onUpdateDesign({ layout: l.id })}
                       className={`py-1.5 rounded-lg text-xs cursor-pointer ${
-                        state.design.layout === l.id
+                        draftDesign.layout === l.id
                           ? 'bg-[var(--bg-surface)] font-semibold shadow-xs'
                           : 'text-[var(--text-secondary)]'
                       }`}
@@ -361,7 +557,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       type="button"
                       onClick={() => onUpdateDesign({ defaultView: v.id })}
                       className={`py-1.5 rounded-lg text-xs cursor-pointer ${
-                        state.design.defaultView === v.id
+                        draftDesign.defaultView === v.id
                           ? 'bg-[var(--bg-surface)] font-semibold shadow-xs'
                           : 'text-[var(--text-secondary)]'
                       }`}
@@ -379,25 +575,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--bg-subtle)]">
                   <button
                     type="button"
-                    onClick={() => onUpdateDesign({ weekStart: 'monday' })}
+                    onClick={() => onUpdateDesign({ weekStart: 'sunday' })}
                     className={`py-1.5 rounded-lg text-xs cursor-pointer ${
-                      state.design.weekStart === 'monday'
+                      draftDesign.weekStart === 'sunday'
                         ? 'bg-[var(--bg-surface)] font-semibold shadow-xs'
                         : 'text-[var(--text-secondary)]'
                     }`}
                   >
-                    월요일 시작
+                    일요일 시작 (일~토)
                   </button>
                   <button
                     type="button"
-                    onClick={() => onUpdateDesign({ weekStart: 'sunday' })}
+                    onClick={() => onUpdateDesign({ weekStart: 'monday' })}
                     className={`py-1.5 rounded-lg text-xs cursor-pointer ${
-                      state.design.weekStart === 'sunday'
+                      draftDesign.weekStart === 'monday'
                         ? 'bg-[var(--bg-surface)] font-semibold shadow-xs'
                         : 'text-[var(--text-secondary)]'
                     }`}
                   >
-                    일요일 시작
+                    월요일 시작 (월~일)
                   </button>
                 </div>
               </div>
@@ -411,7 +607,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     type="button"
                     onClick={() => onUpdateDesign({ timeFormat: '24h' })}
                     className={`py-1.5 rounded-lg text-xs cursor-pointer ${
-                      state.design.timeFormat === '24h'
+                      draftDesign.timeFormat === '24h'
                         ? 'bg-[var(--bg-surface)] font-semibold shadow-xs'
                         : 'text-[var(--text-secondary)]'
                     }`}
@@ -422,7 +618,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     type="button"
                     onClick={() => onUpdateDesign({ timeFormat: '12h' })}
                     className={`py-1.5 rounded-lg text-xs cursor-pointer ${
-                      state.design.timeFormat === '12h'
+                      draftDesign.timeFormat === '12h'
                         ? 'bg-[var(--bg-surface)] font-semibold shadow-xs'
                         : 'text-[var(--text-secondary)]'
                     }`}
@@ -542,8 +738,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="lg:col-span-5 space-y-6">
           <WidgetOrderManager
             title="대시보드 위젯 표시 및 순서"
-            description="순서를 바꾸거나 필요한 위젯만 표시할 수 있습니다."
-            widgets={state.widgets}
+            description="순서를 바꾸거나 위젯을 숨겨도 기존에 작성한 기록 데이터는 삭제되지 않습니다."
+            widgets={draftWidgets}
             customWidgets={state.customWidgets}
             allowDeleteCustom
             onToggleVisible={onToggleWidgetVisible}
@@ -725,7 +921,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     {isConfirmingDelete && (
                       <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 space-y-2">
                         <p className="text-[11px] text-red-700 dark:text-red-300 font-medium">
-                          '{p.name}' 플래너와 해당 일정·메모만 삭제됩니다. 다른 플래너는 보존됩니다.
+                          &apos;{p.name}&apos; 플래너와 해당 일정·메모만 삭제됩니다. 다른 플래너는 보존됩니다.
                         </p>
                         <div className="flex items-center gap-2">
                           <button
@@ -772,30 +968,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 : '현재 게스트 모드에서는 이 브라우저에만 임시 저장됩니다. 로그인하면 모든 기기에서 동기화할 수 있습니다.'}
             </p>
 
-            {onManualSave && onRetrySave && (
-              <div className="p-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] space-y-2">
-                <SaveStatusIndicator
-                  status={saveStatus}
-                  lastSavedAt={lastSavedAt}
-                  errorMsg={saveErrorMsg}
-                  onManualSave={onManualSave}
-                  onRetrySave={onRetrySave}
-                />
-                {!user && onOpenAuth && (
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    계정에 저장하려면{' '}
-                    <button
-                      type="button"
-                      onClick={() => onOpenAuth('login')}
-                      className="text-[var(--accent-primary)] font-semibold hover:underline cursor-pointer"
-                    >
-                      로그인 또는 회원가입
-                    </button>
-                    을 진행해 주세요.
-                  </p>
-                )}
-              </div>
-            )}
+            <div className="p-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] space-y-2">
+              <SaveStatusIndicator
+                status={saveStatus}
+                lastSavedAt={lastSavedAt}
+                errorMsg={saveErrorMsg}
+                onRetrySave={onRetrySave}
+              />
+              {!user && onOpenAuth && (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  계정에 저장하려면{' '}
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuth('login')}
+                    className="text-[var(--accent-primary)] font-semibold hover:underline cursor-pointer"
+                  >
+                    로그인 또는 회원가입
+                  </button>
+                  을 진행해 주세요.
+                </p>
+              )}
+            </div>
 
             {user && guestDraftAvailable && onImportGuestDraft && (
               <div className="p-3 rounded-xl border border-[var(--accent-primary)]/40 bg-[var(--bg-canvas)] space-y-2">

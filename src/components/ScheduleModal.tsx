@@ -6,7 +6,14 @@ import {
   RepeatRule,
   ScheduleEvent,
 } from '../types/planner';
-import { getSchedulesForDate, isValidHhmm, isValidYmd, timeToMinutes } from '../utils/dateKst';
+import {
+  addDaysYmd,
+  diffDaysYmd,
+  getSchedulesForDate,
+  isValidHhmm,
+  isValidYmd,
+  timeToMinutes,
+} from '../utils/dateKst';
 
 interface ScheduleModalProps {
   isOpen: boolean;
@@ -38,6 +45,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
 }) => {
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(initialDate);
+  const [endDate, setEndDate] = useState(initialDate);
   const [noTime, setNoTime] = useState(false);
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('10:00');
@@ -58,6 +66,11 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       const untimed = !isValidHhmm(editingEvent.startTime);
       setTitle(editingEvent.title);
       setDate(editingEvent.date);
+      setEndDate(
+        editingEvent.endDate && editingEvent.endDate >= editingEvent.date
+          ? editingEvent.endDate
+          : editingEvent.date
+      );
       setNoTime(untimed);
       setStartTime(untimed ? '10:00' : editingEvent.startTime);
       setEndTime(untimed ? '11:00' : editingEvent.endTime || '11:00');
@@ -70,6 +83,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
     } else {
       setTitle('');
       setDate(initialDate);
+      setEndDate(initialDate);
       setNoTime(false);
       setStartTime(initialStartTime || '10:00');
       setEndTime(initialEndTime || '11:00');
@@ -93,21 +107,33 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   }, [isOpen, onClose]);
 
   const conflictingEvents = useMemo(() => {
-    if (noTime || !date || !isValidHhmm(startTime) || !isValidHhmm(endTime)) return [];
+    if (noTime || !isValidYmd(date) || !isValidHhmm(startTime) || !isValidHhmm(endTime)) return [];
     const sMin = timeToMinutes(startTime);
     const eMin = timeToMinutes(endTime);
     if (eMin <= sMin) return [];
-    const dayEvents = getSchedulesForDate(allSchedules, date).filter(
-      (ev) => ev.id !== editingEvent?.id && isValidHhmm(ev.startTime)
-    );
-    return dayEvents.filter((ev) => {
-      const evStart = timeToMinutes(ev.startTime);
-      const evEnd = isValidHhmm(ev.endTime)
-        ? Math.max(evStart + 15, timeToMinutes(ev.endTime))
-        : evStart + 60;
-      return sMin < evEnd && evStart < eMin;
-    });
-  }, [allSchedules, date, noTime, startTime, endTime, editingEvent]);
+    const rangeEnd = isValidYmd(endDate) && endDate >= date ? endDate : date;
+    const span = Math.min(14, diffDaysYmd(rangeEnd, date) + 1);
+    const seen = new Set<string>();
+    const matches: ScheduleEvent[] = [];
+    for (let i = 0; i < span; i++) {
+      const checkYmd = addDaysYmd(date, i);
+      const dayEvents = getSchedulesForDate(allSchedules, checkYmd).filter(
+        (ev) => ev.id !== editingEvent?.id && isValidHhmm(ev.startTime)
+      );
+      for (const ev of dayEvents) {
+        if (seen.has(ev.id)) continue;
+        const evStart = timeToMinutes(ev.startTime);
+        const evEnd = isValidHhmm(ev.endTime)
+          ? Math.max(evStart + 15, timeToMinutes(ev.endTime))
+          : evStart + 60;
+        if (sMin < evEnd && evStart < eMin) {
+          seen.add(ev.id);
+          matches.push(ev);
+        }
+      }
+    }
+    return matches;
+  }, [allSchedules, date, endDate, noTime, startTime, endTime, editingEvent]);
 
   if (!isOpen) return null;
 
@@ -117,6 +143,11 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
     );
   };
 
+  const rangeDays =
+    isValidYmd(date) && isValidYmd(endDate) && endDate >= date
+      ? diffDaysYmd(endDate, date) + 1
+      : 1;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = title.trim();
@@ -125,7 +156,16 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       return;
     }
     if (!isValidYmd(date)) {
-      setError('유효한 날짜(YYYY-MM-DD)를 선택해 주세요.');
+      setError('유효한 시작 날짜(YYYY-MM-DD)를 선택해 주세요.');
+      return;
+    }
+    const cleanEndDate = endDate.trim() || date;
+    if (!isValidYmd(cleanEndDate)) {
+      setError('유효한 종료 날짜(YYYY-MM-DD)를 선택해 주세요.');
+      return;
+    }
+    if (cleanEndDate < date) {
+      setError('종료일은 시작일과 같거나 이후여야 합니다.');
       return;
     }
     if (!noTime) {
@@ -144,6 +184,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       id: editingEvent ? editingEvent.id : `sch-${Date.now()}`,
       title: trimmed,
       date,
+      ...(cleanEndDate > date ? { endDate: cleanEndDate } : {}),
       startTime: noTime ? '' : startTime,
       endTime: noTime ? '' : endTime,
       memo: memo.trim(),
@@ -219,60 +260,95 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="예: 팀 프로젝트 회의, 필라테스 수업"
+              placeholder="예: 팀 프로젝트 회의, 기말고사 기간"
               className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label
-                htmlFor="schedule-date"
-                className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
-              >
-                날짜
-              </label>
-              <input
-                id="schedule-date"
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-sm tabular-nums"
-              />
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="schedule-date"
+                  className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
+                >
+                  시작일
+                </label>
+                <input
+                  id="schedule-date"
+                  type="date"
+                  value={date}
+                  onChange={(e) => {
+                    const nextStart = e.target.value;
+                    setDate(nextStart);
+                    if (isValidYmd(nextStart) && (!isValidYmd(endDate) || endDate < nextStart)) {
+                      setEndDate(nextStart);
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-sm tabular-nums"
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="schedule-end-date"
+                    className="block text-xs font-semibold text-[var(--text-secondary)]"
+                  >
+                    종료일
+                  </label>
+                  {rangeDays > 1 && (
+                    <span className="text-[11px] font-semibold text-[var(--accent-primary)] tabular-nums">
+                      {rangeDays}일간 일정
+                    </span>
+                  )}
+                </div>
+                <input
+                  id="schedule-end-date"
+                  type="date"
+                  min={isValidYmd(date) ? date : undefined}
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-sm tabular-nums"
+                />
+              </div>
             </div>
-            <div>
-              <label
-                htmlFor="schedule-start"
-                className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
-              >
-                시작 시간
-              </label>
-              <input
-                id="schedule-start"
-                type="time"
-                value={startTime}
-                disabled={noTime}
-                onChange={(e) => setStartTime(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-sm tabular-nums disabled:opacity-45"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="schedule-end"
-                className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
-              >
-                종료 시간
-              </label>
-              <input
-                id="schedule-end"
-                type="time"
-                value={endTime}
-                disabled={noTime}
-                onChange={(e) => setEndTime(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-sm tabular-nums disabled:opacity-45"
-              />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="schedule-start"
+                  className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
+                >
+                  시작 시간
+                </label>
+                <input
+                  id="schedule-start"
+                  type="time"
+                  value={startTime}
+                  disabled={noTime}
+                  onChange={(e) => setStartTime(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-sm tabular-nums disabled:opacity-45"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="schedule-end"
+                  className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
+                >
+                  종료 시간
+                </label>
+                <input
+                  id="schedule-end"
+                  type="time"
+                  value={endTime}
+                  disabled={noTime}
+                  onChange={(e) => setEndTime(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-sm tabular-nums disabled:opacity-45"
+                />
+              </div>
             </div>
           </div>
+
           <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
             <input
               type="checkbox"
@@ -280,7 +356,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
               onChange={(e) => setNoTime(e.target.checked)}
               className="rounded border-[var(--border-hairline)] accent-[var(--accent-primary)]"
             />
-            <span>시간 지정 안 함 (시간 미정)</span>
+            <span>시간 지정 안 함 (종일 / 시간 미정)</span>
           </label>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

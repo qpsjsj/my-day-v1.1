@@ -9,26 +9,28 @@ import {
   LogOut,
   MailCheck,
   RefreshCw,
-  Save,
   User as UserIcon,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 
 export type CloudSaveStatus =
   | 'guest'
+  | 'local_saving'
+  | 'local_saved'
   | 'loading'
   | 'unverified'
   | 'pending'
   | 'saving'
   | 'saved'
+  | 'retrying'
+  | 'recoverable'
   | 'error';
 
 interface SaveStatusIndicatorProps {
   status: CloudSaveStatus;
   lastSavedAt: string | null;
   errorMsg: string | null;
-  onManualSave: () => void;
-  onRetrySave: () => void;
+  onRetrySave?: () => void;
   compact?: boolean;
 }
 
@@ -36,7 +38,6 @@ export const SaveStatusIndicator: React.FC<SaveStatusIndicatorProps> = ({
   status,
   lastSavedAt,
   errorMsg,
-  onManualSave,
   onRetrySave,
   compact = false,
 }) => {
@@ -44,9 +45,29 @@ export const SaveStatusIndicator: React.FC<SaveStatusIndicatorProps> = ({
     switch (status) {
       case 'guest':
         return (
-          <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+          <span
+            className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
+            title="게스트 모드에서는 이 브라우저에 자동 임시 보관됩니다."
+          >
             <CloudOff className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-            <span>게스트 임시 저장</span>
+            <span>로컬 임시 저장 완료</span>
+          </span>
+        );
+      case 'local_saving':
+        return (
+          <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--text-muted)] shrink-0" />
+            <span>로컬 임시 저장 중...</span>
+          </span>
+        );
+      case 'local_saved':
+        return (
+          <span
+            className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
+            title={errorMsg || '이 기기에 안전하게 임시 보관되었습니다.'}
+          >
+            <Cloud className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+            <span>로컬 임시 저장 완료</span>
           </span>
         );
       case 'loading':
@@ -58,30 +79,49 @@ export const SaveStatusIndicator: React.FC<SaveStatusIndicatorProps> = ({
         );
       case 'unverified':
         return (
-          <span className="inline-flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300">
+          <span
+            className="inline-flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300"
+            title={errorMsg || undefined}
+          >
             <MailCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>이메일 인증 대기 (기기 임시 보관)</span>
+            <span>로컬 임시 저장 완료 · 인증 대기</span>
           </span>
         );
       case 'pending':
-        return (
-          <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-            <Cloud className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-            <span>저장 대기 중...</span>
-          </span>
-        );
       case 'saving':
         return (
           <span className="inline-flex items-center gap-1.5 text-xs text-[var(--accent-primary)] font-medium">
             <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-            <span>저장 중...</span>
+            <span>클라우드 동기화 중...</span>
           </span>
         );
       case 'saved':
         return (
           <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] tabular-nums">
             <Check className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-            <span>{lastSavedAt ? `저장 완료 · ${lastSavedAt}` : '클라우드 저장 완료'}</span>
+            <span>
+              {lastSavedAt ? `클라우드 저장 완료 · ${lastSavedAt}` : '클라우드 저장 완료'}
+            </span>
+          </span>
+        );
+      case 'recoverable':
+        return (
+          <span
+            className="inline-flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300 font-medium"
+            title={errorMsg || undefined}
+          >
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>복구 및 충돌 해결 필요</span>
+          </span>
+        );
+      case 'retrying':
+        return (
+          <span
+            className="inline-flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300 font-medium"
+            title={errorMsg || undefined}
+          >
+            <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+            <span>클라우드 저장 재시도 중...</span>
           </span>
         );
       case 'error':
@@ -91,7 +131,7 @@ export const SaveStatusIndicator: React.FC<SaveStatusIndicatorProps> = ({
             title={errorMsg || undefined}
           >
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-            <span>저장 실패 (임시 보관됨)</span>
+            <span>클라우드 저장 실패 · 로컬 임시 보관됨</span>
           </span>
         );
     }
@@ -105,24 +145,14 @@ export const SaveStatusIndicator: React.FC<SaveStatusIndicatorProps> = ({
     >
       {renderLabel()}
 
-      {status === 'error' ? (
+      {status === 'error' && onRetrySave && (
         <button
           type="button"
           onClick={onRetrySave}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300 hover:bg-red-500/20 cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300 hover:bg-red-500/20 cursor-pointer whitespace-nowrap"
         >
           <RefreshCw className="w-3 h-3" />
-          <span>재시도</span>
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={onManualSave}
-          disabled={status === 'saving' || status === 'loading'}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] disabled:opacity-50 cursor-pointer whitespace-nowrap"
-        >
-          <Save className="w-3 h-3 text-[var(--accent-primary)]" />
-          <span>{status === 'guest' ? '계정에 저장' : '저장'}</span>
+          <span>다시 시도</span>
         </button>
       )}
     </div>
@@ -137,8 +167,7 @@ interface SidebarAccountCardProps {
   lastSavedAt: string | null;
   saveErrorMsg: string | null;
   onOpenAuth: (mode: 'login' | 'signup', reason?: string) => void;
-  onManualSave: () => void;
-  onRetrySave: () => void;
+  onRetrySave?: () => void;
   onLogout: () => void;
   onResendVerification: () => Promise<void>;
   onRefreshVerification: () => Promise<boolean>;
@@ -152,7 +181,6 @@ export const SidebarAccountCard: React.FC<SidebarAccountCardProps> = ({
   lastSavedAt,
   saveErrorMsg,
   onOpenAuth,
-  onManualSave,
   onRetrySave,
   onLogout,
   onResendVerification,
@@ -302,14 +330,22 @@ export const SidebarAccountCard: React.FC<SidebarAccountCardProps> = ({
           status={saveStatus}
           lastSavedAt={lastSavedAt}
           errorMsg={saveErrorMsg}
-          onManualSave={onManualSave}
           onRetrySave={onRetrySave}
         />
-        {saveStatus === 'error' && saveErrorMsg && (
-          <p className="text-[11px] text-red-600 dark:text-red-400 mt-1.5 leading-snug">
-            {saveErrorMsg}
-          </p>
-        )}
+        {(saveStatus === 'error' ||
+          saveStatus === 'retrying' ||
+          saveStatus === 'recoverable') &&
+          saveErrorMsg && (
+            <p
+              className={`text-[11px] mt-1.5 leading-snug ${
+                saveStatus === 'error'
+                  ? 'text-red-600 dark:text-red-400'
+                  : 'text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              {saveErrorMsg}
+            </p>
+          )}
       </div>
     </div>
   );

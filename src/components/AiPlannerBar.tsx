@@ -9,6 +9,7 @@ import {
   Send,
   Settings,
   Sparkles,
+  Square,
   X,
 } from 'lucide-react';
 import { AiPlanProposal, AppTab, PlannerState } from '../types/planner';
@@ -90,6 +91,7 @@ export const AiPlannerBar: React.FC<AiPlannerBarProps> = ({
   const [rpdResetCountdown, setRpdResetCountdown] = useState(0);
   const [pendingProposal, setPendingProposal] = useState<AiPlanProposal | null>(null);
   const [lastAppliedMessage, setLastAppliedMessage] = useState('');
+  const [stoppedMessage, setStoppedMessage] = useState('');
   const [appliedWarnings, setAppliedWarnings] = useState<string[]>([]);
 
   const inFlightRef = useRef(false);
@@ -165,6 +167,7 @@ export const AiPlannerBar: React.FC<AiPlannerBarProps> = ({
     inFlightRef.current = true;
     setLoading(true);
     setErrorMsg('');
+    setStoppedMessage('');
     setErrorInfo(null);
     setShowErrorDetails(false);
     setLastFailedQuery('');
@@ -322,6 +325,16 @@ export const AiPlannerBar: React.FC<AiPlannerBarProps> = ({
     return `${s}초`;
   };
 
+  const handleStopRequest = () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    inFlightRef.current = false;
+    setLoading(false);
+    setStoppedMessage('AI 응답 생성을 중단했습니다.');
+  };
+
   return (
     <section className="planner-surface rounded-2xl p-4 sm:p-5 space-y-3">
       <form
@@ -342,19 +355,33 @@ export const AiPlannerBar: React.FC<AiPlannerBarProps> = ({
             disabled={loading}
           />
         </div>
-        <button
-          type="submit"
-          disabled={loading || !prompt.trim()}
-          aria-busy={loading}
-          className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-opacity disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-          style={{
-            backgroundColor: 'var(--accent-primary)',
-            color: 'var(--accent-contrast)',
-          }}
-        >
-          <Send className="w-3.5 h-3.5" />
-          <span>{loading ? '분석 중...' : 'AI에게 요청'}</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="submit"
+            disabled={loading || !prompt.trim()}
+            aria-busy={loading}
+            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-opacity disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            style={{
+              backgroundColor: 'var(--accent-primary)',
+              color: 'var(--accent-contrast)',
+            }}
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>{loading ? '분석 중...' : 'AI에게 요청'}</span>
+          </button>
+
+          {loading && (
+            <button
+              type="button"
+              onClick={handleStopRequest}
+              aria-label="AI 응답 생성 중단"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold border border-red-500/40 bg-red-500/12 text-red-700 dark:text-red-300 hover:bg-red-500/20 cursor-pointer whitespace-nowrap"
+            >
+              <Square className="w-3.5 h-3.5 fill-current" />
+              <span>정지</span>
+            </button>
+          )}
+        </div>
       </form>
 
       {/* Quick Request Examples */}
@@ -378,6 +405,20 @@ export const AiPlannerBar: React.FC<AiPlannerBarProps> = ({
           </button>
         ))}
       </div>
+
+      {/* Stopped Notice */}
+      {stoppedMessage && (
+        <div className="p-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+          <span>{stoppedMessage}</span>
+          <button
+            type="button"
+            onClick={() => setStoppedMessage('')}
+            className="text-[11px] underline cursor-pointer shrink-0"
+          >
+            닫기
+          </button>
+        </div>
+      )}
 
       {/* Error State */}
       {errorMsg && (

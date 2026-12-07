@@ -48,6 +48,9 @@ const VALID_FONTS: ReadonlySet<FontChoice> = new Set([
   'rounded',
   'serif',
   'mono',
+  'handwriting',
+  'essay',
+  'retro',
 ]);
 
 const VALID_VIEWS: ReadonlySet<CalendarViewMode> = new Set([
@@ -63,15 +66,19 @@ const VALID_LAYOUTS: ReadonlySet<LayoutStyle> = new Set([
 ]);
 
 const VALID_BUILTIN_WIDGETS: ReadonlySet<BuiltinWidgetId> = new Set([
+  'one_thing',
   'todos',
   'dday',
   'habits',
   'focus',
   'expenses',
   'notes',
+  'daily_checkin',
+  'activity_summary',
   'routines',
   'checklists',
   'ai_recommend',
+  'ai_workout',
 ]);
 
 const VALID_IMPORTANCE: ReadonlySet<ImportanceLevel> = new Set([
@@ -223,6 +230,16 @@ export function executeVerifiedAiProposal(
           break;
         }
         const date = p.date.trim();
+        const rawEndDate = typeof p.endDate === 'string' ? p.endDate.trim() : '';
+        if (rawEndDate && !isValidYmd(rawEndDate)) {
+          errors.push(`유효하지 않은 종료 날짜("${rawEndDate}")여서 일정을 등록하지 않았습니다.`);
+          break;
+        }
+        const endDate = rawEndDate && rawEndDate > date ? rawEndDate : undefined;
+        if (rawEndDate && rawEndDate < date) {
+          errors.push('종료 날짜는 시작 날짜보다 빠를 수 없습니다.');
+          break;
+        }
         const timeResult = validateScheduleTimeRange(p.startTime, p.endTime);
         if (!timeResult.ok) {
           errors.push(timeResult.error);
@@ -234,6 +251,7 @@ export function executeVerifiedAiProposal(
           (ev) =>
             ev.title.trim().toLowerCase() === title.toLowerCase() &&
             ev.date === date &&
+            (ev.endDate || ev.date) === (endDate || date) &&
             ev.startTime === startTime &&
             ev.endTime === endTime
         );
@@ -259,6 +277,7 @@ export function executeVerifiedAiProposal(
           id: `sch-ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           title,
           date,
+          ...(endDate ? { endDate } : {}),
           startTime,
           endTime,
           memo: sanitizeText(p.memo, '', 300),
@@ -270,8 +289,9 @@ export function executeVerifiedAiProposal(
         next.schedules.push(newEv);
         touchedScheduleDates.add(date);
         appliedCount += 1;
+        const dateLabel = endDate ? `${date}~${endDate}` : date;
         appliedSummaries.push(
-          `${date} ${startTime ? `${startTime}~${endTime}` : '(시간 미정)'} '${title}' 일정이 등록되었습니다.`
+          `${dateLabel} ${startTime ? `${startTime}~${endTime}` : '(시간 미정)'} '${title}' 일정이 등록되었습니다.`
         );
         break;
       }
@@ -297,6 +317,17 @@ export function executeVerifiedAiProposal(
           break;
         }
         const nextDate = isValidYmd(p.date) ? p.date.trim() : existing.date;
+        const rawEndDate = p.endDate !== undefined ? String(p.endDate).trim() : existing.endDate || '';
+        if (rawEndDate && !isValidYmd(rawEndDate)) {
+          errors.push(`유효하지 않은 종료 날짜("${rawEndDate}")여서 일정을 수정하지 않았습니다.`);
+          break;
+        }
+        if (rawEndDate && rawEndDate < nextDate) {
+          errors.push('종료 날짜는 시작 날짜보다 빠를 수 없습니다.');
+          break;
+        }
+        const nextEndDate = rawEndDate && rawEndDate > nextDate ? rawEndDate : undefined;
+
         const rawStart = p.startTime !== undefined ? p.startTime : existing.startTime;
         const rawEnd = p.endTime !== undefined ? p.endTime : existing.endTime;
         const timeResult = validateScheduleTimeRange(rawStart, rawEnd);
@@ -323,6 +354,7 @@ export function executeVerifiedAiProposal(
           ...existing,
           title: nextTitle,
           date: nextDate,
+          endDate: nextEndDate,
           startTime,
           endTime,
           memo: p.memo !== undefined ? sanitizeText(p.memo, existing.memo, 300) : existing.memo,
@@ -337,8 +369,9 @@ export function executeVerifiedAiProposal(
         };
         touchedScheduleDates.add(nextDate);
         appliedCount += 1;
+        const dateLabel = nextEndDate ? `${nextDate}~${nextEndDate}` : nextDate;
         appliedSummaries.push(
-          `${nextDate} ${startTime ? `${startTime}~${endTime}` : '(시간 미정)'} '${nextTitle}' 일정이 수정되었습니다.`
+          `${dateLabel} ${startTime ? `${startTime}~${endTime}` : '(시간 미정)'} '${nextTitle}' 일정이 수정되었습니다.`
         );
         break;
       }
@@ -602,6 +635,9 @@ export function executeVerifiedAiProposal(
         if (hasExplicitDate && !isValidYmd(rawDate)) {
           warnings.push(`유효하지 않은 D-day 날짜("${String(rawDate)}") 대신 ${validDate}로 설정했습니다.`);
         }
+        const rawEndDate = typeof p.endDate === 'string' ? p.endDate.trim() : '';
+        const validEndDate =
+          isValidYmd(rawEndDate) && rawEndDate > validDate ? rawEndDate : undefined;
         const validCats: DDayItem['category'][] = ['시험', '자격증', '생일', '기념일', '기타'];
         const category = validCats.includes(p.category as DDayItem['category'])
           ? (p.category as DDayItem['category'])
@@ -610,6 +646,7 @@ export function executeVerifiedAiProposal(
           id: `dd-ai-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
           title,
           targetDate: validDate,
+          ...(validEndDate ? { endDate: validEndDate } : {}),
           category,
         });
         appliedCount += 1;

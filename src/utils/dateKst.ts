@@ -1,4 +1,4 @@
-import { ScheduleEvent, TimeFormat, WeekStartDay } from '../types/planner';
+import { DDayItem, ScheduleEvent, TimeFormat, WeekStartDay } from '../types/planner';
 
 const KST_TIMEZONE = 'Asia/Seoul';
 
@@ -189,8 +189,38 @@ export function timeToMinutes(hhmm: string): number {
   return h * 60 + m;
 }
 
+export function getEffectiveEndDate(startYmd: string, endYmd?: string): string {
+  if (isValidYmd(endYmd) && isValidYmd(startYmd) && endYmd > startYmd) {
+    return endYmd;
+  }
+  return startYmd;
+}
+
+export function isMultiDaySchedule(ev: ScheduleEvent): boolean {
+  return Boolean(ev.endDate && isValidYmd(ev.endDate) && isValidYmd(ev.date) && ev.endDate > ev.date);
+}
+
+export function isMultiDayDDay(dd: DDayItem): boolean {
+  return Boolean(
+    dd.endDate && isValidYmd(dd.endDate) && isValidYmd(dd.targetDate) && dd.endDate > dd.targetDate
+  );
+}
+
+export function isDateInRange(startYmd: string, endYmd: string | undefined, targetYmd: string): boolean {
+  if (!isValidYmd(startYmd) || !isValidYmd(targetYmd)) return false;
+  const effEnd = getEffectiveEndDate(startYmd, endYmd);
+  return startYmd <= targetYmd && targetYmd <= effEnd;
+}
+
+export function formatDateRangeKorean(startYmd: string, endYmd?: string): string {
+  if (!isValidYmd(endYmd) || endYmd <= startYmd) {
+    return formatKoreanMonthDay(startYmd);
+  }
+  return `${formatKoreanMonthDay(startYmd)} ~ ${formatKoreanMonthDay(endYmd)}`;
+}
+
 /**
- * Expands schedules (including recurring rules) for a specific YYYY-MM-DD date.
+ * Expands schedules (including multi-day ranges and recurring rules) for a specific YYYY-MM-DD date.
  */
 export function getSchedulesForDate(schedules: ScheduleEvent[], targetYmd: string): ScheduleEvent[] {
   if (!isValidYmd(targetYmd)) return [];
@@ -204,6 +234,7 @@ export function getSchedulesForDate(schedules: ScheduleEvent[], targetYmd: strin
     .filter((ev) => {
       if (ev.date === targetYmd) return true;
       if (!isValidYmd(ev.date) || targetYmd < ev.date) return false;
+      if (isDateInRange(ev.date, ev.endDate, targetYmd)) return true;
       if (ev.repeat === 'daily') return true;
       if (ev.repeat === 'weekly') {
         if (ev.weekdays && ev.weekdays.length > 0) {
@@ -218,7 +249,19 @@ export function getSchedulesForDate(schedules: ScheduleEvent[], targetYmd: strin
       }
       return false;
     })
-    .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+    .sort((a, b) => {
+      const aMulti = isMultiDaySchedule(a) ? 0 : 1;
+      const bMulti = isMultiDaySchedule(b) ? 0 : 1;
+      if (aMulti !== bMulti) return aMulti - bMulti;
+      return timeToMinutes(a.startTime) - timeToMinutes(b.startTime);
+    });
+}
+
+export function getDDaysForDate(ddays: DDayItem[], targetYmd: string): DDayItem[] {
+  if (!isValidYmd(targetYmd)) return [];
+  return ddays
+    .filter((dd) => isDateInRange(dd.targetDate, dd.endDate, targetYmd))
+    .sort((a, b) => a.targetDate.localeCompare(b.targetDate));
 }
 
 export interface ConflictPair {
@@ -250,9 +293,12 @@ export function detectScheduleConflicts(dayEvents: ScheduleEvent[]): ConflictPai
   return conflicts;
 }
 
-export function formatDDayBadge(targetYmd: string, baseYmd: string): string {
+export function formatDDayBadge(targetYmd: string, baseYmd: string, endYmd?: string): string {
   const diff = diffDaysYmd(targetYmd, baseYmd);
   if (diff === 0) return 'D-Day';
+  if (isValidYmd(endYmd) && endYmd > targetYmd && baseYmd > targetYmd && baseYmd <= endYmd) {
+    return '진행중';
+  }
   if (diff > 0) return `D-${diff}`;
   return `D+${Math.abs(diff)}`;
 }

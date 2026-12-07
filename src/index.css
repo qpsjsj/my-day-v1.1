@@ -2,87 +2,95 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg-canvas: #faf8f4;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f2efe8;
-  --border-hairline: #e4dfd5;
-  --text-primary: #1f2421;
-  --text-secondary: #5c635e;
-  --text-muted: #858c87;
-  --accent-primary: #4f7760;
-  --accent-soft: #e8f0eb;
+  color-scheme: light;
+  --bg-canvas: #f9f5ec;
+  --bg-surface: #fffdf8;
+  --bg-subtle: #efe9dc;
+  --border-hairline: #e2dacb;
+  --text-primary: #1f2923;
+  --text-secondary: #515c55;
+  --text-muted: #707a73;
+  --accent-primary: #52735f;
+  --accent-soft: #e5efe8;
   --accent-contrast: #ffffff;
   --font-planner: 'Plus Jakarta Sans', 'Noto Sans KR', system-ui, sans-serif;
 }
 
 .theme-cream {
-  --bg-canvas: #faf7f0;
-  --bg-surface: #fffdf9;
-  --bg-subtle: #f2ede2;
-  --border-hairline: #e6dfd1;
-  --text-primary: #24211c;
-  --text-secondary: #5e584f;
-  --text-muted: #8a8378;
+  color-scheme: light;
+  --bg-canvas: #f9f5ec;
+  --bg-surface: #fffdf8;
+  --bg-subtle: #efe9dc;
+  --border-hairline: #e2dacb;
+  --text-primary: #212822;
+  --text-secondary: #515b53;
+  --text-muted: #6f7870;
 }
 
 .theme-white {
+  color-scheme: light;
   --bg-canvas: #f8f9fa;
   --bg-surface: #ffffff;
   --bg-subtle: #f1f3f5;
   --border-hairline: #e5e7eb;
   --text-primary: #181a1c;
   --text-secondary: #525860;
-  --text-muted: #868e96;
+  --text-muted: #727982;
 }
 
 .theme-sage {
-  --bg-canvas: #f2f6f2;
+  color-scheme: light;
+  --bg-canvas: #f1f5f1;
   --bg-surface: #fbfdfb;
-  --bg-subtle: #e4ece4;
-  --border-hairline: #d4e0d4;
-  --text-primary: #1c2820;
-  --text-secondary: #4e5e53;
-  --text-muted: #78887d;
+  --bg-subtle: #e3ece5;
+  --border-hairline: #d2dfd5;
+  --text-primary: #1c2821;
+  --text-secondary: #48584e;
+  --text-muted: #66776c;
 }
 
 .theme-lavender {
+  color-scheme: light;
   --bg-canvas: #f6f4fa;
   --bg-surface: #fdfcff;
   --bg-subtle: #ebe7f4;
   --border-hairline: #ddd7eb;
   --text-primary: #221f2b;
-  --text-secondary: #575266;
-  --text-muted: #837d94;
+  --text-secondary: #555064;
+  --text-muted: #746e85;
 }
 
 .theme-pastel {
+  color-scheme: light;
   --bg-canvas: #fdf6f5;
   --bg-surface: #ffffff;
   --bg-subtle: #f7eae8;
   --border-hairline: #ebd8d5;
   --text-primary: #292224;
-  --text-secondary: #66585b;
-  --text-muted: #948488;
+  --text-secondary: #625457;
+  --text-muted: #807074;
 }
 
 .theme-monotone {
+  color-scheme: light;
   --bg-canvas: #f4f4f5;
   --bg-surface: #ffffff;
   --bg-subtle: #e4e4e7;
   --border-hairline: #d4d4d8;
   --text-primary: #18181b;
   --text-secondary: #52525b;
-  --text-muted: #71717a;
+  --text-muted: #6f6f78;
 }
 
 .theme-dark {
+  color-scheme: dark;
   --bg-canvas: #121417;
   --bg-surface: #1a1d22;
   --bg-subtle: #23272e;
-  --border-hairline: #2d323b;
+  --border-hairline: #313742;
   --text-primary: #f1f3f5;
-  --text-secondary: #b0b7c0;
-  --text-muted: #7b838e;
+  --text-secondary: #b9c0c8;
+  --text-muted: #8b949e;
 }
 
 body {
@@ -110,6 +118,21 @@ body {
 
 .font-planner-mono {
   --font-planner: 'JetBrains Mono', 'Noto Sans KR', monospace;
+  font-family: var(--font-planner);
+}
+
+.font-planner-handwriting {
+  --font-planner: 'Gaegu', 'Gowun Dodum', 'Noto Sans KR', cursive, sans-serif;
+  font-family: var(--font-planner);
+}
+
+.font-planner-essay {
+  --font-planner: 'Gowun Batang', 'Lora', 'Noto Serif KR', Georgia, serif;
+  font-family: var(--font-planner);
+}
+
+.font-planner-retro {
+  --font-planner: 'Galmuri11', 'JetBrains Mono', 'Noto Sans KR', monospace;
   font-family: var(--font-planner);
 }
 

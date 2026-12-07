@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { CalendarDays, Pencil, Plus, Trash2 } from 'lucide-react';
 import { DDayItem } from '../../types/planner';
 import { diffDaysYmd, formatDDayBadge, isValidYmd } from '../../utils/dateKst';
 
@@ -9,6 +9,7 @@ interface DDayWidgetProps {
   onAddDDay: (item: DDayItem) => void;
   onUpdateDDay: (item: DDayItem) => void;
   onDeleteDDay: (id: string) => void;
+  onSelectDate?: (ymd: string) => void;
 }
 
 const CATEGORIES: DDayItem['category'][] = ['시험', '자격증', '생일', '기념일', '기타'];
@@ -19,14 +20,19 @@ export const DDayWidget: React.FC<DDayWidgetProps> = ({
   onAddDDay,
   onUpdateDDay,
   onDeleteDDay,
+  onSelectDate,
 }) => {
   const [title, setTitle] = useState('');
   const [targetDate, setTargetDate] = useState(todayKst);
+  const [useRange, setUseRange] = useState(false);
+  const [endDate, setEndDate] = useState(todayKst);
   const [category, setCategory] = useState<DDayItem['category']>('시험');
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editDate, setEditDate] = useState(todayKst);
+  const [editUseRange, setEditUseRange] = useState(false);
+  const [editEndDate, setEditEndDate] = useState(todayKst);
   const [editCategory, setEditCategory] = useState<DDayItem['category']>('시험');
 
   const sorted = [...ddays].sort(
@@ -37,19 +43,27 @@ export const DDayWidget: React.FC<DDayWidgetProps> = ({
     e.preventDefault();
     const trimmed = title.trim();
     if (!trimmed || !isValidYmd(targetDate)) return;
+    const validEnd =
+      useRange && isValidYmd(endDate) && endDate > targetDate ? endDate : undefined;
     onAddDDay({
       id: `dd-${Date.now()}`,
       title: trimmed,
       targetDate,
+      ...(validEnd ? { endDate: validEnd } : {}),
       category,
     });
     setTitle('');
+    setUseRange(false);
+    setEndDate(targetDate);
   };
 
   const startEdit = (item: DDayItem) => {
+    const hasRange = Boolean(item.endDate && item.endDate > item.targetDate);
     setEditingId(item.id);
     setEditTitle(item.title);
     setEditDate(item.targetDate);
+    setEditUseRange(hasRange);
+    setEditEndDate(hasRange && item.endDate ? item.endDate : item.targetDate);
     setEditCategory(item.category);
   };
 
@@ -57,10 +71,15 @@ export const DDayWidget: React.FC<DDayWidgetProps> = ({
     e.preventDefault();
     const trimmed = editTitle.trim();
     if (!trimmed || !isValidYmd(editDate)) return;
+    const validEnd =
+      editUseRange && isValidYmd(editEndDate) && editEndDate > editDate
+        ? editEndDate
+        : undefined;
     onUpdateDDay({
       id,
       title: trimmed,
       targetDate: editDate,
+      ...(validEnd ? { endDate: validEnd } : {}),
       category: editCategory,
     });
     setEditingId(null);
@@ -71,7 +90,7 @@ export const DDayWidget: React.FC<DDayWidgetProps> = ({
       <div>
         <h3 className="text-base font-bold">시험 및 기념일 D-day</h3>
         <p className="text-xs text-[var(--text-muted)] mt-0.5">
-          남은 날짜가 자동으로 계산됩니다.
+          등록한 시험·기념일은 달력과 대시보드에도 바로 표시됩니다.
         </p>
       </div>
 
@@ -113,9 +132,43 @@ export const DDayWidget: React.FC<DDayWidgetProps> = ({
           <input
             type="date"
             value={targetDate}
-            onChange={(e) => setTargetDate(e.target.value)}
+            onChange={(e) => {
+              const nextDate = e.target.value;
+              setTargetDate(nextDate);
+              if (isValidYmd(nextDate) && (!isValidYmd(endDate) || endDate < nextDate)) {
+                setEndDate(nextDate);
+              }
+            }}
+            aria-label={useRange ? '시작일' : '날짜'}
             className="px-2.5 py-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] tabular-nums"
           />
+          {useRange && (
+            <>
+              <span className="text-[var(--text-muted)]">~</span>
+              <input
+                type="date"
+                min={isValidYmd(targetDate) ? targetDate : undefined}
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                aria-label="종료일"
+                className="px-2.5 py-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] tabular-nums"
+              />
+            </>
+          )}
+          <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)] cursor-pointer select-none ml-auto">
+            <input
+              type="checkbox"
+              checked={useRange}
+              onChange={(e) => {
+                setUseRange(e.target.checked);
+                if (e.target.checked && (!isValidYmd(endDate) || endDate < targetDate)) {
+                  setEndDate(targetDate);
+                }
+              }}
+              className="rounded border-[var(--border-hairline)] accent-[var(--accent-primary)]"
+            />
+            <span>기간 설정</span>
+          </label>
         </div>
       </form>
 
@@ -127,8 +180,10 @@ export const DDayWidget: React.FC<DDayWidgetProps> = ({
         ) : (
           sorted.map((item) => {
             const isEditing = editingId === item.id;
-            const badge = formatDDayBadge(item.targetDate, todayKst);
+            const badge = formatDDayBadge(item.targetDate, todayKst, item.endDate);
             const diff = diffDaysYmd(item.targetDate, todayKst);
+            const hasRange = Boolean(item.endDate && item.endDate > item.targetDate);
+            const isOngoing = badge === '진행중';
 
             if (isEditing) {
               return (
@@ -162,9 +217,38 @@ export const DDayWidget: React.FC<DDayWidgetProps> = ({
                       <input
                         type="date"
                         value={editDate}
-                        onChange={(e) => setEditDate(e.target.value)}
+                        onChange={(e) => {
+                          const nextDate = e.target.value;
+                          setEditDate(nextDate);
+                          if (isValidYmd(nextDate) && (!isValidYmd(editEndDate) || editEndDate < nextDate)) {
+                            setEditEndDate(nextDate);
+                          }
+                        }}
+                        aria-label={editUseRange ? '시작일' : '날짜'}
                         className="px-2 py-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] tabular-nums"
                       />
+                      {editUseRange && (
+                        <>
+                          <span className="text-[var(--text-muted)]">~</span>
+                          <input
+                            type="date"
+                            min={isValidYmd(editDate) ? editDate : undefined}
+                            value={editEndDate}
+                            onChange={(e) => setEditEndDate(e.target.value)}
+                            aria-label="종료일"
+                            className="px-2 py-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] tabular-nums"
+                          />
+                        </>
+                      )}
+                      <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={editUseRange}
+                          onChange={(e) => setEditUseRange(e.target.checked)}
+                          className="rounded border-[var(--border-hairline)] accent-[var(--accent-primary)]"
+                        />
+                        <span>기간</span>
+                      </label>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -196,17 +280,25 @@ export const DDayWidget: React.FC<DDayWidgetProps> = ({
                 key={item.id}
                 className="group p-3 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-hairline)] flex items-center justify-between gap-3"
               >
-                <div className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => onSelectDate?.(item.targetDate)}
+                  className="min-w-0 flex-1 text-left cursor-pointer"
+                >
                   <p className="text-sm font-semibold truncate">{item.title}</p>
-                  <p className="text-[11px] text-[var(--text-muted)] tabular-nums mt-0.5">
-                    {item.category} · {item.targetDate}
+                  <p className="text-[11px] text-[var(--text-muted)] tabular-nums mt-0.5 inline-flex items-center gap-1">
+                    <CalendarDays className="w-3 h-3 shrink-0" />
+                    <span>
+                      {item.category} ·{' '}
+                      {hasRange ? `${item.targetDate} ~ ${item.endDate}` : item.targetDate}
+                    </span>
                   </p>
-                </div>
+                </button>
 
                 <div className="flex items-center gap-1.5 shrink-0">
                   <span
                     className={`text-sm font-bold tabular-nums mr-1 ${
-                      diff >= 0 && diff <= 3
+                      isOngoing || (diff >= 0 && diff <= 3)
                         ? 'text-amber-600 dark:text-amber-400'
                         : 'text-[var(--accent-primary)]'
                     }`}
@@ -238,4 +330,3 @@ export const DDayWidget: React.FC<DDayWidgetProps> = ({
     </div>
   );
 };
-

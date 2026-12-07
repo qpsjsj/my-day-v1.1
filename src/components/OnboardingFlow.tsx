@@ -5,7 +5,6 @@ import {
   BuiltinWidgetId,
   CalendarViewMode,
   DesignSettings,
-  FontChoice,
   LayoutStyle,
   ThemeId,
   UserProfile,
@@ -13,8 +12,10 @@ import {
 import {
   ACCENT_OPTIONS,
   BUILTIN_WIDGET_META,
+  FONT_OPTIONS,
   THEME_OPTIONS,
 } from '../utils/sampleData';
+import { BrandLogo } from './BrandLogo';
 import { SiteFooter } from './SiteFooter';
 
 interface OnboardingFlowProps {
@@ -63,23 +64,19 @@ const BUSY_SLOTS = [
 ];
 
 const ALL_WIDGET_KEYS: BuiltinWidgetId[] = [
-  'calendar',
+  'one_thing',
   'todos',
+  'daily_checkin',
   'dday',
   'habits',
   'focus',
   'expenses',
   'notes',
+  'activity_summary',
+  'ai_workout',
   'routines',
   'checklists',
   'ai_recommend',
-];
-
-const FONT_OPTIONS: Array<{ id: FontChoice; label: string; sample: string }> = [
-  { id: 'sans', label: '깔끔한 고딕', sample: '오늘의 일정과 목표' },
-  { id: 'rounded', label: '부드러운 둥근체', sample: '오늘의 일정과 목표' },
-  { id: 'serif', label: '차분한 명조체', sample: '오늘의 일정과 목표' },
-  { id: 'mono', label: '정갈한 모노체', sample: '09:30 일정 관리' },
 ];
 
 export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
@@ -122,21 +119,22 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   const previewTheme = THEME_OPTIONS.find((t) => t.id === design.theme) ?? THEME_OPTIONS[0];
   const previewAccent = ACCENT_OPTIONS.find((a) => a.id === design.accent) ?? ACCENT_OPTIONS[0];
+  const previewAccentPrimary = previewTheme.isDark
+    ? previewAccent.darkPrimary
+    : previewAccent.primary;
+  const previewAccentSoft = previewTheme.isDark ? previewAccent.darkSoft : previewAccent.soft;
+  const previewAccentContrast = previewTheme.isDark
+    ? previewAccent.darkContrast
+    : previewAccent.contrast;
   const previewFontClass =
-    design.font === 'serif'
-      ? 'font-planner-serif'
-      : design.font === 'rounded'
-      ? 'font-planner-rounded'
-      : design.font === 'mono'
-      ? 'font-planner-mono'
-      : 'font-planner-sans';
+    FONT_OPTIONS.find((f) => f.id === design.font)?.className ?? 'font-planner-sans';
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Header */}
       <header className="w-full max-w-[1160px] mx-auto px-6 py-5 flex items-center justify-between gap-6 border-b border-[var(--border-hairline)]">
         <div className="flex items-center gap-4">
-          <span className="text-lg font-bold tracking-tight whitespace-nowrap">MY DAY</span>
+          <BrandLogo size="sm" showKorean />
           <span className="text-xs text-[var(--text-muted)] tabular-nums whitespace-nowrap">
             단계 {step} / 4
           </span>
@@ -395,7 +393,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                       >
                         <div className="flex items-center gap-2.5">
                           <span
-                            className="w-6 h-6 rounded-md border border-black/10 shrink-0"
+                            className="w-6 h-6 rounded-md border border-[var(--border-hairline)] shrink-0"
                             style={{ backgroundColor: t.swatchBg }}
                           />
                           <span className="text-sm font-semibold">{t.label}</span>
@@ -439,8 +437,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
               {/* 글꼴 */}
               <div>
-                <label className="block text-sm font-semibold mb-2.5">글꼴</label>
-                <div className="grid grid-cols-2 gap-2.5">
+                <label className="block text-sm font-semibold mb-2.5">글꼴 (무료 OFL 한글 지원 서체)</label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {FONT_OPTIONS.map((f) => {
                     const active = design.font === f.id;
                     return (
@@ -454,19 +452,12 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                             : 'border-[var(--border-hairline)] bg-[var(--bg-surface)]'
                         }`}
                       >
-                        <p className="text-xs text-[var(--text-muted)]">{f.label}</p>
-                        <p
-                          className={`text-sm font-semibold mt-1 ${
-                            f.id === 'serif'
-                              ? 'font-planner-serif'
-                              : f.id === 'rounded'
-                              ? 'font-planner-rounded'
-                              : f.id === 'mono'
-                              ? 'font-planner-mono'
-                              : 'font-planner-sans'
-                          }`}
-                        >
+                        <p className="text-xs font-semibold text-[var(--text-secondary)]">{f.label}</p>
+                        <p className={`text-sm font-semibold mt-1 ${f.className}`}>
                           {f.sample}
+                        </p>
+                        <p className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
+                          {f.description}
                         </p>
                       </button>
                     );
@@ -551,14 +542,14 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               >
                 <div className="flex items-center justify-between pb-3 mb-4 border-b border-current/10">
                   <div>
-                    <p className="text-xs opacity-65">MY DAY</p>
-                    <p className="text-base font-bold">2026년 11월 · {design.defaultView === 'month' ? '월간' : design.defaultView === 'week' ? '주간' : '일간'}</p>
+                    <p className="text-xs opacity-65">HARUON.하루온</p>
+                    <p className="text-base font-bold">2026년 12월 · {design.defaultView === 'month' ? '월간' : design.defaultView === 'week' ? '주간' : '일간'}</p>
                   </div>
                   <span
                     className="px-3 py-1 rounded-lg text-xs font-semibold"
                     style={{
-                      backgroundColor: previewAccent.primary,
-                      color: previewAccent.contrast,
+                      backgroundColor: previewAccentPrimary,
+                      color: previewAccentContrast,
                     }}
                   >
                     + 일정 추가
@@ -601,7 +592,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                       </p>
                       <div className="pt-2 border-t border-dashed border-current/15 text-xs flex justify-between">
                         <span>체크 항목 2/3 완료</span>
-                        <span style={{ color: previewAccent.primary }} className="font-semibold">
+                        <span style={{ color: previewAccentPrimary }} className="font-semibold">
                           67%
                         </span>
                       </div>
@@ -624,9 +615,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                           <div
                             className="flex-1 px-2.5 py-1.5 rounded-md font-medium"
                             style={{
-                              backgroundColor: previewTheme.isDark
-                                ? 'rgba(255,255,255,0.08)'
-                                : previewAccent.soft,
+                              backgroundColor: previewAccentSoft,
                               color: previewTheme.isDark ? '#F1F3F5' : '#1F2421',
                             }}
                           >
@@ -652,8 +641,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                   <span
                     className="w-5 h-5 rounded-md flex items-center justify-center"
                     style={{
-                      backgroundColor: previewAccent.primary,
-                      color: previewAccent.contrast,
+                      backgroundColor: previewAccentPrimary,
+                      color: previewAccentContrast,
                     }}
                   >
                     <Check className="w-3.5 h-3.5" />
@@ -708,7 +697,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         {step === 4 && (
           <section className="max-w-2xl space-y-6">
             <div>
-              <h2 className="text-2xl font-bold tracking-tight">나만의 MY DAY 플래너 준비 완료</h2>
+              <h2 className="text-2xl font-bold tracking-tight">나만의 HARUON.하루온 플래너 준비 완료</h2>
               <p className="text-sm text-[var(--text-secondary)] mt-1.5">
                 아래 설정으로 맞춤형 대시보드를 생성합니다. 대시보드에 들어간 뒤에도 AI에게 말하거나 설정 페이지에서 모두 바꿀 수 있습니다.
               </p>

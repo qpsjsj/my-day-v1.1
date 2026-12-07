@@ -63,7 +63,7 @@
     },
     "UserPlanner": {
       "title": "UserPlanner",
-      "description": "Individual MY DAY planner document containing schedules, todos, widgets, profile, and design settings.",
+      "description": "Individual HARUON.하루온 planner document containing schedules, todos, widgets, profile, and design settings.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -104,7 +104,7 @@
         },
         "data": {
           "type": "object",
-          "description": "Native Firestore map storing PlannerState (profile, design, notifications, categoryColors, monthlyBudget, widgets, customWidgets, schedules, todos, habits, ddays, focusEntries, expenses, notes, routines, checklists)."
+          "description": "Native Firestore map storing PlannerState (profile, design, notifications, categoryColors, monthlyBudget, widgets, customWidgets, schedules, todos, habits, ddays, focusEntries, expenses, notes, routines, checklists, oneThings, dailyCheckins)."
         }
       },
       "required": [
